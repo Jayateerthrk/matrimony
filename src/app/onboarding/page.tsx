@@ -15,7 +15,8 @@ import { computeSiderealMoonChart } from '@/lib/kundali/ephemeris';
 import { GOTRA_VALUES } from '@/lib/kundali/gotras';
 import {
   createSupabaseBrowserClient,
-  ensureDemoSession,
+  signInWithEmail,
+  signUpWithEmail,
 } from '@/lib/supabase/browser';
 import { createProfile } from '@/lib/supabase/profiles';
 
@@ -122,6 +123,9 @@ export default function OnboardingPage() {
   const [submitError, setSubmitError] = useState<string>('');
 
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'SIGN_IN' | 'SIGN_UP'>('SIGN_UP');
+  const [authEmail, setAuthEmail] = useState<string>('');
+  const [authPassword, setAuthPassword] = useState<string>('');
   const [authError, setAuthError] = useState<string>('');
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
 
@@ -132,15 +136,24 @@ export default function OnboardingPage() {
     });
   }, []);
 
-  async function handleContinueAsDemo() {
+  async function handleEmailAuth() {
     setAuthError('');
     setIsSigningIn(true);
     try {
-      const user = await ensureDemoSession();
+      const email = authEmail.trim() || form.email.trim();
+      if (!email || authPassword.length < 6) {
+        throw new Error(
+          'Enter a valid email and a password of at least 6 characters.'
+        );
+      }
+      const user =
+        authMode === 'SIGN_UP'
+          ? await signUpWithEmail(email, authPassword)
+          : await signInWithEmail(email, authPassword);
       setAuthUserId(user.id);
     } catch (err) {
       setAuthError(
-        err instanceof Error ? err.message : 'Failed to create demo session.'
+        err instanceof Error ? err.message : 'Authentication failed.'
       );
     } finally {
       setIsSigningIn(false);
@@ -329,15 +342,15 @@ export default function OnboardingPage() {
   async function handleFinalSubmit() {
     setFieldErrors({});
     setSubmitError('');
+
+    if (!authUserId) {
+      setSubmitError('Please sign in or create an account above before saving.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      // Ensure a valid Supabase session before inserting (RLS requires auth.uid())
-      if (!authUserId) {
-        const user = await ensureDemoSession();
-        setAuthUserId(user.id);
-      }
-
       const parsed = profileOnboardingSchema.safeParse({
         name: form.name,
         gender: form.gender,
@@ -408,11 +421,13 @@ export default function OnboardingPage() {
 
       router.push(`/matches?seeker=${profileId}`);
     } catch (err) {
-      setSubmitError(
+      const message =
         err instanceof Error
           ? err.message
-          : 'Could not save profile to Supabase. Please try again.'
-      );
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String((err as { message: unknown }).message)
+            : 'Could not save profile to Supabase. Please try again.';
+      setSubmitError(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -1040,35 +1055,67 @@ export default function OnboardingPage() {
                 mutually accepted.
               </p>
 
-              {/* Auth / Demo Session Gate */}
+              {/* Email/Password Auth Gate */}
               {!authUserId ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-amber-950">
-                        Start a session to save your profile
-                      </p>
-                      <p className="text-xs text-amber-900/80">
-                        Required so Supabase can protect your contact details and
-                        photos with Row-Level Security.
-                      </p>
-                    </div>
+                <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-amber-950">
+                      {authMode === 'SIGN_UP'
+                        ? 'Create an account to save'
+                        : 'Sign in to save'}
+                    </p>
                     <button
                       type="button"
-                      onClick={handleContinueAsDemo}
-                      disabled={isSigningIn}
-                      className="rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+                      onClick={() =>
+                        setAuthMode((m) =>
+                          m === 'SIGN_UP' ? 'SIGN_IN' : 'SIGN_UP'
+                        )
+                      }
+                      className="text-xs font-medium text-amber-900 underline"
                     >
-                      {isSigningIn ? 'Starting...' : 'Continue as Demo User'}
+                      {authMode === 'SIGN_UP'
+                        ? 'Already have an account? Sign in'
+                        : 'New here? Create account'}
                     </button>
                   </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <input
+                      type="email"
+                      value={authEmail || form.email}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      placeholder="Email address"
+                      className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
+                    />
+                    <input
+                      type="password"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="Password (min 6 chars)"
+                      className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleEmailAuth}
+                    disabled={isSigningIn}
+                    className="rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+                  >
+                    {isSigningIn
+                      ? 'Please wait...'
+                      : authMode === 'SIGN_UP'
+                        ? 'Create Account & Continue'
+                        : 'Sign In & Continue'}
+                  </button>
+
                   {authError && (
-                    <p className="mt-2 text-xs text-rose-600">{authError}</p>
+                    <p className="text-xs text-rose-600">{authError}</p>
                   )}
                 </div>
               ) : (
                 <p className="text-xs font-medium text-emerald-700">
-                  ✓ Session active — ready to save to Supabase.
+                  ✓ Signed in — ready to save to Supabase.
                 </p>
               )}
 

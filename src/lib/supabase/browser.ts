@@ -13,17 +13,31 @@ export function createSupabaseBrowserClient() {
   return createBrowserClient(url, anonKey);
 }
 
-export async function ensureDemoSession() {
+export async function signUpWithEmail(email: string, password: string) {
   const supabase = createSupabaseBrowserClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data, error } = await supabase.auth.signUp({ email, password });
 
-  if (user) return user;
-
-  const { data, error } = await supabase.auth.signInAnonymously();
-  if (error || !data.user) {
-    throw error ?? new Error('Could not start demo session.');
+  if (error) throw error;
+  if (!data.user) {
+    throw new Error('Account created. Please check your email to confirm.');
   }
+
   return data.user;
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  const supabase = createSupabaseBrowserClient();
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+
+  if (error) throw error;
+  return data.user;
+}
+
+export async function signOut() {
+  const supabase = createSupabaseBrowserClient();
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
 }
