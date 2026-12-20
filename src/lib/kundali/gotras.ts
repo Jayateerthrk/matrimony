@@ -1,0 +1,28 @@
+export const GOTRA_VALUES = [
+    'Agastya',
+    'Angirasa',
+    'Atri',
+    'Bharadwaja',
+    'Bhargava',
+    'Bhrigu',
+    'Dhananjaya',
+    'Garga',
+    'Gautama',
+    'Harita',
+    'Jamadagni',
+    'Kashyapa',
+    'Kaundinya',
+    'Kaushika',
+    'Koundinya',
+    'Mudgala',
+    'Naidhruva',
+    'Parashara',
+    'Sandilya',
+    'Sankritya',
+    'Srivatsa',
+    'Vasishta',
+    'Vishwamitra',
+    'Other',
+  ] as const;
+  
+  export type GotraValue = (typeof GOTRA_VALUES)[number];

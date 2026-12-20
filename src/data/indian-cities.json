@@ -1,0 +1,380 @@
+[
+  {
+    "id": "bengaluru-ka-in",
+    "name": "Bengaluru",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 12.9716,
+    "longitude": 77.5946,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "dharwad-ka-in",
+    "name": "Dharwad",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 15.4589,
+    "longitude": 75.0078,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "hubballi-ka-in",
+    "name": "Hubballi",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 15.3647,
+    "longitude": 75.124,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "mysuru-ka-in",
+    "name": "Mysuru",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 12.2958,
+    "longitude": 76.6394,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "mangaluru-ka-in",
+    "name": "Mangaluru",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 12.9141,
+    "longitude": 74.856,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "udupi-ka-in",
+    "name": "Udupi",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 13.3409,
+    "longitude": 74.7421,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "belagavi-ka-in",
+    "name": "Belagavi",
+    "state": "Karnataka",
+    "country": "India",
+    "latitude": 15.8497,
+    "longitude": 74.4977,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "chennai-tn-in",
+    "name": "Chennai",
+    "state": "Tamil Nadu",
+    "country": "India",
+    "latitude": 13.0827,
+    "longitude": 80.2707,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "hyderabad-tg-in",
+    "name": "Hyderabad",
+    "state": "Telangana",
+    "country": "India",
+    "latitude": 17.385,
+    "longitude": 78.4867,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "mumbai-mh-in",
+    "name": "Mumbai",
+    "state": "Maharashtra",
+    "country": "India",
+    "latitude": 19.076,
+    "longitude": 72.8777,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "pune-mh-in",
+    "name": "Pune",
+    "state": "Maharashtra",
+    "country": "India",
+    "latitude": 18.5204,
+    "longitude": 73.8567,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "delhi-dl-in",
+    "name": "Delhi",
+    "state": "Delhi",
+    "country": "India",
+    "latitude": 28.6139,
+    "longitude": 77.209,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "kolkata-wb-in",
+    "name": "Kolkata",
+    "state": "West Bengal",
+    "country": "India",
+    "latitude": 22.5726,
+    "longitude": 88.3639,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "ahmedabad-gj-in",
+    "name": "Ahmedabad",
+    "state": "Gujarat",
+    "country": "India",
+    "latitude": 23.0225,
+    "longitude": 72.5714,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "jaipur-rj-in",
+    "name": "Jaipur",
+    "state": "Rajasthan",
+    "country": "India",
+    "latitude": 26.9124,
+    "longitude": 75.7873,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "varanasi-up-in",
+    "name": "Varanasi",
+    "state": "Uttar Pradesh",
+    "country": "India",
+    "latitude": 25.3176,
+    "longitude": 82.9739,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "tirupati-ap-in",
+    "name": "Tirupati",
+    "state": "Andhra Pradesh",
+    "country": "India",
+    "latitude": 13.6288,
+    "longitude": 79.4192,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "coimbatore-tn-in",
+    "name": "Coimbatore",
+    "state": "Tamil Nadu",
+    "country": "India",
+    "latitude": 11.0168,
+    "longitude": 76.9558,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "kochi-kl-in",
+    "name": "Kochi",
+    "state": "Kerala",
+    "country": "India",
+    "latitude": 9.9312,
+    "longitude": 76.2673,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "lucknow-up-in",
+    "name": "Lucknow",
+    "state": "Uttar Pradesh",
+    "country": "India",
+    "latitude": 26.8467,
+    "longitude": 80.9462,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "patna-br-in",
+    "name": "Patna",
+    "state": "Bihar",
+    "country": "India",
+    "latitude": 25.5941,
+    "longitude": 85.1376,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "bhopal-mp-in",
+    "name": "Bhopal",
+    "state": "Madhya Pradesh",
+    "country": "India",
+    "latitude": 23.2599,
+    "longitude": 77.4126,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "chandigarh-ch-in",
+    "name": "Chandigarh",
+    "state": "Chandigarh",
+    "country": "India",
+    "latitude": 30.7333,
+    "longitude": 76.7794,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "thiruvananthapuram-kl-in",
+    "name": "Thiruvananthapuram",
+    "state": "Kerala",
+    "country": "India",
+    "latitude": 8.5241,
+    "longitude": 76.9366,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "visakhapatnam-ap-in",
+    "name": "Visakhapatnam",
+    "state": "Andhra Pradesh",
+    "country": "India",
+    "latitude": 17.6868,
+    "longitude": 83.2185,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "surat-gj-in",
+    "name": "Surat",
+    "state": "Gujarat",
+    "country": "India",
+    "latitude": 21.1702,
+    "longitude": 72.8311,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "nagpur-mh-in",
+    "name": "Nagpur",
+    "state": "Maharashtra",
+    "country": "India",
+    "latitude": 21.1458,
+    "longitude": 79.0882,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "indore-mp-in",
+    "name": "Indore",
+    "state": "Madhya Pradesh",
+    "country": "India",
+    "latitude": 22.7196,
+    "longitude": 75.8577,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "vadodara-gj-in",
+    "name": "Vadodara",
+    "state": "Gujarat",
+    "country": "India",
+    "latitude": 22.3072,
+    "longitude": 73.1812,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "nashik-mh-in",
+    "name": "Nashik",
+    "state": "Maharashtra",
+    "country": "India",
+    "latitude": 20.011,
+    "longitude": 73.7902,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "madurai-tn-in",
+    "name": "Madurai",
+    "state": "Tamil Nadu",
+    "country": "India",
+    "latitude": 9.9252,
+    "longitude": 78.1198,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "allahabad-up-in",
+    "name": "Prayagraj",
+    "state": "Uttar Pradesh",
+    "country": "India",
+    "latitude": 25.4358,
+    "longitude": 81.8463,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "amritsar-pb-in",
+    "name": "Amritsar",
+    "state": "Punjab",
+    "country": "India",
+    "latitude": 31.634,
+    "longitude": 74.8723,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "id": "new-york-ny-us",
+    "name": "New York",
+    "state": "New York",
+    "country": "United States",
+    "latitude": 40.7128,
+    "longitude": -74.006,
+    "timezone": "America/New_York"
+  },
+  {
+    "id": "san-jose-ca-us",
+    "name": "San Jose",
+    "state": "California",
+    "country": "United States",
+    "latitude": 37.3382,
+    "longitude": -121.8863,
+    "timezone": "America/Los_Angeles"
+  },
+  {
+    "id": "san-francisco-ca-us",
+    "name": "San Francisco",
+    "state": "California",
+    "country": "United States",
+    "latitude": 37.7749,
+    "longitude": -122.4194,
+    "timezone": "America/Los_Angeles"
+  },
+  {
+    "id": "london-eng-uk",
+    "name": "London",
+    "state": "England",
+    "country": "United Kingdom",
+    "latitude": 51.5074,
+    "longitude": -0.1278,
+    "timezone": "Europe/London"
+  },
+  {
+    "id": "singapore-sg",
+    "name": "Singapore",
+    "state": "Singapore",
+    "country": "Singapore",
+    "latitude": 1.3521,
+    "longitude": 103.8198,
+    "timezone": "Asia/Singapore"
+  },
+  {
+    "id": "dubai-dxb-ae",
+    "name": "Dubai",
+    "state": "Dubai",
+    "country": "United Arab Emirates",
+    "latitude": 25.2048,
+    "longitude": 55.2708,
+    "timezone": "Asia/Dubai"
+  },
+  {
+    "id": "toronto-on-ca",
+    "name": "Toronto",
+    "state": "Ontario",
+    "country": "Canada",
+    "latitude": 43.6532,
+    "longitude": -79.3832,
+    "timezone": "America/Toronto"
+  },
+  {
+    "id": "sydney-nsw-au",
+    "name": "Sydney",
+    "state": "New South Wales",
+    "country": "Australia",
+    "latitude": -33.8688,
+    "longitude": 151.2093,
+    "timezone": "Australia/Sydney"
+  },
+  {
+    "id": "tokyo-tyo-jp",
+    "name": "Tokyo",
+    "state": "Tokyo",
+    "country": "Japan",
+    "latitude": 35.6762,
+    "longitude": 139.6503,
+    "timezone": "Asia/Tokyo"
+  }
+]
