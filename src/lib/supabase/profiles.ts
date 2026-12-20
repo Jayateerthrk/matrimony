@@ -110,3 +110,231 @@ export async function createProfile(input: {
 
   return data.id as string;
 }
+export interface EditableProfileData {
+  id: string;
+  name: string;
+  gender: 'MALE' | 'FEMALE';
+  age: number;
+  city: string;
+  education: string;
+  profession: string;
+  bio: string;
+  subSect: string;
+  gotra: string;
+  rashi: string;
+  nakshatra: string;
+  pada: number;
+  manglikStatus: string;
+  moonLongitudeDeg: number | null;
+  photoVisibility: string;
+  email: string;
+  phone: string;
+}
+
+export async function fetchMyProfile(): Promise<EditableProfileData | null> {
+  const supabase = createSupabaseBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('owner_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!profile) return null;
+
+  const { data: contact } = await supabase
+    .from('profile_contacts')
+    .select('email, phone')
+    .eq('profile_id', profile.id)
+    .maybeSingle();
+
+  return {
+    id: profile.id,
+    name: profile.name,
+    gender: profile.gender,
+    age: profile.age,
+    city: profile.city,
+    education: profile.education,
+    profession: profile.profession,
+    bio: profile.bio ?? '',
+    subSect: profile.sub_sect,
+    gotra: profile.gotra,
+    rashi: profile.rashi,
+    nakshatra: profile.nakshatra,
+    pada: profile.pada,
+    manglikStatus: profile.manglik_status,
+    moonLongitudeDeg:
+      profile.moon_longitude_deg !== null
+        ? Number(profile.moon_longitude_deg)
+        : null,
+    photoVisibility: profile.photo_visibility ?? 'BLURRED_UNTIL_SHORTLIST',
+    email: contact?.email ?? '',
+    phone: contact?.phone ?? '',
+  };
+}
+
+export async function updateProfile(
+  profileId: string,
+  input: Omit<EditableProfileData, 'id'>
+): Promise<void> {
+  const supabase = createSupabaseBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    throw new Error('Please sign in to update your profile.');
+  }
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      name: input.name.trim(),
+      gender: input.gender,
+      age: input.age,
+      city: input.city.trim(),
+      education: input.education.trim(),
+      profession: input.profession.trim(),
+      bio: input.bio.trim(),
+      sub_sect: input.subSect,
+      gotra: input.gotra.trim(),
+      rashi: input.rashi,
+      nakshatra: input.nakshatra,
+      pada: input.pada,
+      manglik_status: input.manglikStatus,
+      moon_longitude_deg: input.moonLongitudeDeg,
+      photo_visibility: input.photoVisibility,
+    })
+    .eq('id', profileId)
+    .eq('owner_id', user.id);
+
+  if (error) throw error;
+
+  if (input.email.trim() || input.phone.trim()) {
+    const { error: contactError } = await supabase
+      .from('profile_contacts')
+      .upsert({
+        profile_id: profileId,
+        owner_id: user.id,
+        email: input.email.trim() || null,
+        phone: input.phone.trim() || null,
+      });
+
+    if (contactError) throw contactError;
+  }
+}
+
+export interface ProfilePhotoRecord {
+  id: string;
+  profile_id: string;
+  storage_path: string;
+  url: string;
+  is_primary: boolean;
+}
+
+const PHOTO_BUCKET = 'profile-photos';
+
+export async function fetchProfilePhotos(
+  profileId: string
+): Promise<ProfilePhotoRecord[]> {
+  const supabase = createSupabaseBrowserClient();
+  const { data, error } = await supabase
+    .from('profile_photos')
+    .select('id, profile_id, storage_path, url, is_primary')
+    .eq('profile_id', profileId)
+    .order('is_primary', { ascending: false })
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+  return (data ?? []) as ProfilePhotoRecord[];
+}
+
+export async function uploadProfilePhoto(
+  profileId: string,
+  file: File,
+  isPrimary: boolean
+): Promise<ProfilePhotoRecord> {
+  const supabase = createSupabaseBrowserClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) throw new Error('Please sign in to upload photos.');
+
+  const ext = file.name.split('.').pop() || 'jpg';
+  const storagePath = `${user.id}/${profileId}/${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}.${ext}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(PHOTO_BUCKET)
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(storagePath);
+
+  const { data, error: dbError } = await supabase
+    .from('profile_photos')
+    .insert({
+      profile_id: profileId,
+      owner_id: user.id,
+      storage_path: storagePath,
+      url: publicUrl,
+      is_primary: isPrimary,
+    })
+    .select('id, profile_id, storage_path, url, is_primary')
+    .single();
+
+  if (dbError) throw dbError;
+  return data as ProfilePhotoRecord;
+}
+
+export async function deleteProfilePhoto(
+  photo: ProfilePhotoRecord
+): Promise<void> {
+  const supabase = createSupabaseBrowserClient();
+
+  await supabase.storage.from(PHOTO_BUCKET).remove([photo.storage_path]);
+
+  const { error } = await supabase
+    .from('profile_photos')
+    .delete()
+    .eq('id', photo.id);
+
+  if (error) throw error;
+}
+
+export async function setPrimaryProfilePhoto(
+  profileId: string,
+  photoId: string
+): Promise<void> {
+  const supabase = createSupabaseBrowserClient();
+
+  // Clear existing primary
+  await supabase
+    .from('profile_photos')
+    .update({ is_primary: false })
+    .eq('profile_id', profileId);
+
+  // Set new primary
+  const { error } = await supabase
+    .from('profile_photos')
+    .update({ is_primary: true })
+    .eq('id', photoId);
+
+  if (error) throw error;
+}

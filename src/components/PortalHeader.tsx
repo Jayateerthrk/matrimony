@@ -1,18 +1,40 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 
-const NAV_LINKS = [
+const BASE_NAV_LINKS = [
   { href: '/', label: 'Home' },
   { href: '/#how-it-works', label: 'How It Works' },
   { href: '/#benefits', label: 'Benefits' },
   { href: '/matches', label: 'Match Workbench' },
-  { href: '/onboarding', label: 'Register' },
 ];
 
 export function PortalHeader() {
   const pathname = usePathname();
+  const [isSignedIn, setIsSignedIn] = useState<boolean>(false);
+
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+
+    supabase.auth.getUser().then(({ data }) => {
+      setIsSignedIn(Boolean(data.user));
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsSignedIn(Boolean(session?.user));
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const navLinks = isSignedIn
+    ? [...BASE_NAV_LINKS, { href: '/profile', label: 'My Profile' }]
+    : [...BASE_NAV_LINKS, { href: '/onboarding', label: 'Register' }];
 
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
@@ -32,7 +54,7 @@ export function PortalHeader() {
         </Link>
 
         <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
-          {NAV_LINKS.map((link) => {
+          {navLinks.map((link) => {
             const isActive = link.href === pathname;
             return (
               <Link
@@ -51,12 +73,21 @@ export function PortalHeader() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Link
-            href="/onboarding"
-            className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-800"
-          >
-            Register Free
-          </Link>
+          {isSignedIn ? (
+            <Link
+              href="/profile"
+              className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-800"
+            >
+              My Profile
+            </Link>
+          ) : (
+            <Link
+              href="/onboarding"
+              className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-800"
+            >
+              Register Free
+            </Link>
+          )}
         </div>
       </div>
     </header>
