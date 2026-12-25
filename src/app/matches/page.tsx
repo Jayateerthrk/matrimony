@@ -22,8 +22,6 @@ interface ProfileRow {
   pada?: number | null;
   manglik_status?: string | null;
   photo_visibility?: string | null;
-  email?: string | null;
-  phone?: string | null;
   has_active_membership?: boolean | null;
 }
 
@@ -215,10 +213,27 @@ export default function MatchesPage() {
       const rows = (allProfiles ?? []) as ProfileRow[];
       setProfiles(rows);
 
+      // Resolve own profile via ?seeker= query param first, then owner_id / id
+      const params =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : null;
+      const seekerId = params?.get('seeker') ?? null;
+
       const mine =
+        (seekerId
+          ? rows.find((r) => r.id === seekerId || r.owner_id === seekerId)
+          : undefined) ||
         rows.find((r) => r.owner_id === currentUser.id) ||
         rows.find((r) => r.id === currentUser.id) ||
         null;
+
+      console.log('matches debug:', {
+        currentUserId: currentUser.id,
+        seekerId,
+        foundMine: mine,
+        totalProfilesLoaded: rows.length,
+      });
 
       setMyProfile(mine);
 
@@ -227,7 +242,7 @@ export default function MatchesPage() {
         setHasActiveMembership(resolvedHasPaid);
       }
 
-      // 4. Hydrate unlocked contacts via the server endpoint so unpaid views never leak PII
+      // 4. Hydrate unlocked contacts via server endpoint so unpaid views never leak PII
       if (resolvedHasPaid && unlockedSet.size > 0) {
         const entries = await Promise.all(
           Array.from(unlockedSet).map(async (profileId) => {
@@ -276,6 +291,14 @@ export default function MatchesPage() {
     loadMatchesData();
   }, [loadMatchesData]);
 
+  const effectiveGender = useMemo(() => {
+    if (myProfile?.gender) return myProfile.gender;
+    if (typeof user?.user_metadata?.gender === 'string') {
+      return user.user_metadata.gender;
+    }
+    return null;
+  }, [myProfile?.gender, user?.user_metadata?.gender]);
+
   const excludedIds = useMemo(() => {
     const ids = new Set<string>();
     if (user?.id) ids.add(user.id);
@@ -285,7 +308,7 @@ export default function MatchesPage() {
   }, [user?.id, myProfile?.id, myProfile?.owner_id]);
 
   const visibleMatches = useMemo(() => {
-    const oppositeGender = getOppositeGender(myProfile?.gender);
+    const oppositeGender = getOppositeGender(effectiveGender);
     if (!oppositeGender) return [];
 
     const seenKeys = new Set<string>();
@@ -351,7 +374,7 @@ export default function MatchesPage() {
     });
   }, [
     profiles,
-    myProfile?.gender,
+    effectiveGender,
     excludedIds,
     hasActiveMembership,
     cityFilter,
@@ -533,7 +556,7 @@ export default function MatchesPage() {
         </div>
       )}
 
-      {!myProfile?.gender && (
+      {!effectiveGender && (
         <div className="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Complete your gender on <strong>My Profile</strong> so we can show opposite-gender matches.
         </div>
@@ -614,7 +637,6 @@ export default function MatchesPage() {
                 className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-5 shadow-sm"
               >
                 <div>
-                  {/* Photo preview: blurred/locked unless paid or explicitly public */}
                   <div className="mb-4 flex items-center gap-3.5">
                     <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber-200 bg-amber-50 text-lg font-bold text-amber-900">
                       <span className={canViewPhoto ? '' : 'blur-sm select-none'}>
@@ -640,7 +662,6 @@ export default function MatchesPage() {
                     </div>
                   </div>
 
-                  {/* Full matching profile & Kundali details visible before payment */}
                   <dl className="space-y-1.5 text-sm text-neutral-700">
                     <div>
                       <span className="font-medium text-neutral-900">Education:</span>{' '}
@@ -676,7 +697,6 @@ export default function MatchesPage() {
                   )}
                 </div>
 
-                {/* Contact section: gated behind membership & unlock */}
                 <div className="mt-5 border-t border-neutral-100 pt-4">
                   {revealed ? (
                     <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
