@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
@@ -20,11 +20,12 @@ interface ProfileRow {
   profession?: string | null;
   email?: string | null;
   phone?: string | null;
+  has_active_membership?: boolean | null;
 }
 
 const EMPTY_DRAFT: Partial<ProfileRow> = {
   name: '',
-  gender: 'Male',
+  gender: 'MALE',
   age: '',
   city: '',
   sub_sect: 'MADHWA',
@@ -35,9 +36,16 @@ const EMPTY_DRAFT: Partial<ProfileRow> = {
   phone: '',
 };
 
+function normalizeGenderUpper(gender?: string | null): 'MALE' | 'FEMALE' | '' {
+  const g = (gender ?? '').trim().toUpperCase();
+  if (g === 'MALE' || g === 'M' || g === 'GROOM' || g === 'MAN') return 'MALE';
+  if (g === 'FEMALE' || g === 'F' || g === 'BRIDE' || g === 'WOMAN') return 'FEMALE';
+  return '';
+}
+
 export default function ProfilePage() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
@@ -67,32 +75,34 @@ export default function ProfilePage() {
 
       setUser(currentUser);
 
-      // 1. Check active membership
+      // 1. Check active membership from payments
       const { data: payments } = await supabase
         .from('membership_payments')
-        .select('id')
+        .select('id, status')
         .eq('user_id', currentUser.id)
-        .eq('status', 'paid')
+        .in('status', ['paid', 'captured', 'completed'])
         .limit(1);
 
-      setHasActiveMembership(Boolean(payments && payments.length > 0));
-
-      // 2. Load profile by owner_id first, fallback to id
+      // 2. Load profile: owner_id -> id -> email (with owner_id auto-heal)
       let foundProfile: ProfileRow | null = null;
 
       const byOwner = await supabase
         .from('profiles')
         .select('*')
         .eq('owner_id', currentUser.id)
+        .limit(1)
         .maybeSingle();
 
       if (byOwner.data) {
         foundProfile = byOwner.data as ProfileRow;
-      } else {
+      }
+
+      if (!foundProfile) {
         const byId = await supabase
           .from('profiles')
           .select('*')
           .eq('id', currentUser.id)
+          .limit(1)
           .maybeSingle();
 
         if (byId.data) {
@@ -100,12 +110,40 @@ export default function ProfilePage() {
         }
       }
 
+      if (!foundProfile && currentUser.email) {
+        const byEmail = await supabase
+          .from('profiles')
+          .select('*')
+          .ilike('email', currentUser.email)
+          .limit(1)
+          .maybeSingle();
+
+        if (byEmail.data) {
+          foundProfile = byEmail.data as ProfileRow;
+          if (!foundProfile.owner_id) {
+            await supabase
+              .from('profiles')
+              .update({ owner_id: currentUser.id })
+              .eq('id', foundProfile.id)
+              .is('owner_id', null);
+          }
+        }
+      }
+
+      setHasActiveMembership(
+        Boolean(payments && payments.length > 0) ||
+          Boolean(foundProfile?.has_active_membership)
+      );
+
       if (foundProfile) {
-        setProfile(foundProfile);
-        setDraft(foundProfile);
+        const normalized: ProfileRow = {
+          ...foundProfile,
+          gender: normalizeGenderUpper(foundProfile.gender) || 'MALE',
+        };
+        setProfile(normalized);
+        setDraft(normalized);
         setIsEditing(false);
       } else {
-        // No profile yet: open directly in edit mode so user can create one
         setProfile(null);
         setDraft({ ...EMPTY_DRAFT, email: currentUser.email ?? '' });
         setIsEditing(true);
@@ -124,7 +162,14 @@ export default function ProfilePage() {
   function startEdit() {
     setError(null);
     setMessage(null);
-    setDraft(profile ? { ...profile } : { ...EMPTY_DRAFT, email: user?.email ?? '' });
+    setDraft(
+      profile
+        ? {
+            ...profile,
+            gender: normalizeGenderUpper(profile.gender) || 'MALE',
+          }
+        : { ...EMPTY_DRAFT, email: user?.email ?? '' }
+    );
     setIsEditing(true);
   }
 
@@ -150,9 +195,21 @@ export default function ProfilePage() {
     setMessage(null);
 
     try {
+      const normalizedGender = normalizeGenderUpper(draft.gender);
+      if (!normalizedGender) {
+        throw new Error('Please select Male or Female.');
+      }
+
+      const cleanedPhone = (draft.phone ?? '').trim();
+      const phoneDigits = cleanedPhone.replace(/\D/g, '');
+      if (!cleanedPhone || phoneDigits.length < 10) {
+        throw new Error('Please enter a valid phone number (at least 10 digits).');
+      }
+
       const payload = {
+        owner_id: user.id,
         name: (draft.name ?? '').trim(),
-        gender: (draft.gender ?? '').trim(),
+        gender: normalizedGender,
         age: draft.age === '' || draft.age == null ? null : Number(draft.age),
         city: (draft.city ?? '').trim(),
         sub_sect: (draft.sub_sect ?? '').trim(),
@@ -160,36 +217,21 @@ export default function ProfilePage() {
         rashi: (draft.rashi ?? '').trim(),
         nakshatra: (draft.nakshatra ?? '').trim(),
         profession: (draft.profession ?? '').trim(),
-        phone: (draft.phone ?? '').trim() || null,
+        phone: cleanedPhone,
+        email: profile?.email ?? user.email ?? null,
       };
 
-      if (profile) {
-        const { data, error: updateError } = await supabase
-          .from('profiles')
-          .update(payload)
-          .eq('id', profile.id)
-          .select('*')
-          .single();
+      const { data, error: saveError } = await supabase
+        .from('profiles')
+        .upsert(payload, { onConflict: 'owner_id' })
+        .select('*')
+        .single();
 
-        if (updateError) throw updateError;
-        setProfile(data as ProfileRow);
-        setDraft(data as ProfileRow);
-      } else {
-        const { data, error: insertError } = await supabase
-          .from('profiles')
-          .insert({
-            ...payload,
-            owner_id: user.id,
-            email: user.email ?? null,
-          })
-          .select('*')
-          .single();
+      if (saveError) throw saveError;
 
-        if (insertError) throw insertError;
-        setProfile(data as ProfileRow);
-        setDraft(data as ProfileRow);
-      }
-
+      const saved = data as ProfileRow;
+      setProfile(saved);
+      setDraft(saved);
       setIsEditing(false);
       setMessage('Profile saved successfully.');
     } catch (err) {
@@ -219,7 +261,7 @@ export default function ProfilePage() {
 
         <div className="flex items-center gap-3">
           {hasActiveMembership ? (
-            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
               ✓ Membership Active
             </span>
           ) : (
@@ -307,60 +349,60 @@ export default function ProfilePage() {
       ) : (
         <form
           onSubmit={handleSave}
-          className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm space-y-5"
+          className="space-y-5 rounded-xl border border-neutral-200 bg-white p-6 shadow-sm"
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Full Name</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Full Name</label>
               <input
                 type="text"
                 required
                 value={draft.name ?? ''}
                 onChange={(e) => updateField('name', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Gender</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Gender</label>
               <select
-                value={draft.gender ?? 'Male'}
+                value={normalizeGenderUpper(draft.gender) || 'MALE'}
                 onChange={(e) => updateField('gender', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               >
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
+                <option value="MALE">Male</option>
+                <option value="FEMALE">Female</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Age</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Age</label>
               <input
                 type="number"
                 min={18}
                 max={99}
                 value={draft.age ?? ''}
                 onChange={(e) => updateField('age', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">City</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">City</label>
               <input
                 type="text"
                 value={draft.city ?? ''}
                 onChange={(e) => updateField('city', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Sub-sect</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Sub-sect</label>
               <select
                 value={draft.sub_sect ?? 'MADHWA'}
                 onChange={(e) => updateField('sub_sect', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               >
                 <option value="MADHWA">Madhwa</option>
                 <option value="SMARTHA">Smartha</option>
@@ -369,52 +411,57 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Gotra</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Gotra</label>
               <input
                 type="text"
                 value={draft.gotra ?? ''}
                 onChange={(e) => updateField('gotra', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Rashi</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Rashi</label>
               <input
                 type="text"
                 value={draft.rashi ?? ''}
                 onChange={(e) => updateField('rashi', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Nakshatra</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Nakshatra</label>
               <input
                 type="text"
                 value={draft.nakshatra ?? ''}
                 onChange={(e) => updateField('nakshatra', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Profession</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">Profession</label>
               <input
                 type="text"
                 value={draft.profession ?? ''}
                 onChange={(e) => updateField('profession', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">Phone</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Phone <span className="text-red-600">*</span>
+              </label>
               <input
                 type="tel"
+                required
+                minLength={10}
+                placeholder="+91 9876543210"
                 value={draft.phone ?? ''}
                 onChange={(e) => updateField('phone', e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
               />
             </div>
           </div>

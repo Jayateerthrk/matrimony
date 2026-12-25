@@ -19,6 +19,24 @@ interface ProfileRow {
   pada: number;
   manglik_status: string;
   moon_longitude_deg: number | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+function normalizeGenderUpper(gender?: string | null): 'MALE' | 'FEMALE' {
+  const g = (gender ?? '').trim().toUpperCase();
+  return g === 'FEMALE' || g === 'F' || g === 'BRIDE' || g === 'WOMAN'
+    ? 'FEMALE'
+    : 'MALE';
+}
+
+function normalizePhone(raw?: string | null): string {
+  const cleaned = (raw ?? '').trim();
+  const digits = cleaned.replace(/\D/g, '');
+  if (!cleaned || digits.length < 10) {
+    throw new Error('A valid phone number (at least 10 digits) is required.');
+  }
+  return cleaned;
 }
 
 function mapRowToProfile(row: ProfileRow): MockMatrimonyProfile {
@@ -32,7 +50,7 @@ function mapRowToProfile(row: ProfileRow): MockMatrimonyProfile {
     bio: row.bio,
     astro: {
       profileId: row.id,
-      gender: row.gender,
+      gender: normalizeGenderUpper(row.gender),
       subSect: row.sub_sect,
       gotra: row.gotra,
       rashi: row.rashi as Rashi,
@@ -73,43 +91,57 @@ export async function createProfile(input: {
   }
 
   const { profile, email, phone, photoVisibility } = input;
+  const cleanedPhone = normalizePhone(phone);
+  const cleanedEmail = (email ?? user.email ?? '').trim() || null;
+  const normalizedGender = normalizeGenderUpper(profile.astro.gender);
 
   const { data, error } = await supabase
     .from('profiles')
-    .insert({
-      owner_id: user.id,
-      name: profile.name,
-      gender: profile.astro.gender,
-      age: profile.age,
-      city: profile.city,
-      education: profile.education,
-      profession: profile.profession,
-      bio: profile.bio,
-      sub_sect: profile.astro.subSect,
-      gotra: profile.astro.gotra,
-      rashi: profile.astro.rashi,
-      nakshatra: profile.astro.nakshatra,
-      pada: profile.astro.pada,
-      manglik_status: profile.astro.manglikStatus,
-      moon_longitude_deg: profile.astro.moonLongitudeDeg ?? null,
-      photo_visibility: photoVisibility,
-    })
+    .upsert(
+      {
+        owner_id: user.id,
+        name: profile.name.trim(),
+        gender: normalizedGender,
+        age: profile.age,
+        city: profile.city.trim(),
+        education: profile.education.trim(),
+        profession: profile.profession.trim(),
+        bio: profile.bio.trim(),
+        sub_sect: profile.astro.subSect,
+        gotra: profile.astro.gotra.trim(),
+        rashi: profile.astro.rashi,
+        nakshatra: profile.astro.nakshatra,
+        pada: profile.astro.pada,
+        manglik_status: profile.astro.manglikStatus,
+        moon_longitude_deg: profile.astro.moonLongitudeDeg ?? null,
+        photo_visibility: photoVisibility,
+        email: cleanedEmail,
+        phone: cleanedPhone,
+      },
+      { onConflict: 'owner_id' }
+    )
     .select('id')
     .single();
 
   if (error) throw error;
 
-  if (email || phone) {
-    await supabase.from('profile_contacts').upsert({
+  // Keep profile_contacts in sync as well
+  const { error: contactError } = await supabase
+    .from('profile_contacts')
+    .upsert({
       profile_id: data.id,
       owner_id: user.id,
-      email: email || null,
-      phone: phone || null,
+      email: cleanedEmail,
+      phone: cleanedPhone,
     });
+
+  if (contactError) {
+    console.warn('profile_contacts sync warning:', contactError.message);
   }
 
   return data.id as string;
 }
+
 export interface EditableProfileData {
   id: string;
   name: string;
@@ -159,7 +191,7 @@ export async function fetchMyProfile(): Promise<EditableProfileData | null> {
   return {
     id: profile.id,
     name: profile.name,
-    gender: profile.gender,
+    gender: normalizeGenderUpper(profile.gender),
     age: profile.age,
     city: profile.city,
     education: profile.education,
@@ -176,8 +208,8 @@ export async function fetchMyProfile(): Promise<EditableProfileData | null> {
         ? Number(profile.moon_longitude_deg)
         : null,
     photoVisibility: profile.photo_visibility ?? 'BLURRED_UNTIL_SHORTLIST',
-    email: contact?.email ?? '',
-    phone: contact?.phone ?? '',
+    email: profile.email ?? contact?.email ?? user.email ?? '',
+    phone: profile.phone ?? contact?.phone ?? '',
   };
 }
 
@@ -194,11 +226,15 @@ export async function updateProfile(
     throw new Error('Please sign in to update your profile.');
   }
 
+  const cleanedPhone = normalizePhone(input.phone);
+  const cleanedEmail = input.email.trim() || user.email || null;
+  const normalizedGender = normalizeGenderUpper(input.gender);
+
   const { error } = await supabase
     .from('profiles')
     .update({
       name: input.name.trim(),
-      gender: input.gender,
+      gender: normalizedGender,
       age: input.age,
       city: input.city.trim(),
       education: input.education.trim(),
@@ -212,24 +248,24 @@ export async function updateProfile(
       manglik_status: input.manglikStatus,
       moon_longitude_deg: input.moonLongitudeDeg,
       photo_visibility: input.photoVisibility,
+      email: cleanedEmail,
+      phone: cleanedPhone,
     })
     .eq('id', profileId)
     .eq('owner_id', user.id);
 
   if (error) throw error;
 
-  if (input.email.trim() || input.phone.trim()) {
-    const { error: contactError } = await supabase
-      .from('profile_contacts')
-      .upsert({
-        profile_id: profileId,
-        owner_id: user.id,
-        email: input.email.trim() || null,
-        phone: input.phone.trim() || null,
-      });
+  const { error: contactError } = await supabase
+    .from('profile_contacts')
+    .upsert({
+      profile_id: profileId,
+      owner_id: user.id,
+      email: cleanedEmail,
+      phone: cleanedPhone,
+    });
 
-    if (contactError) throw contactError;
-  }
+  if (contactError) throw contactError;
 }
 
 export interface ProfilePhotoRecord {

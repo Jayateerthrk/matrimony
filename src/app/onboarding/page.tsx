@@ -110,6 +110,12 @@ const INITIAL_FORM: FormState = {
   photoVisibility: 'BLURRED_UNTIL_SHORTLIST',
 };
 
+function normalizePhone(raw: string): { cleaned: string; digits: string } {
+  const cleaned = raw.trim();
+  const digits = cleaned.replace(/\D/g, '');
+  return { cleaned, digits };
+}
+
 export default function OnboardingPage() {
   const router = useRouter();
   const [step, setStep] = useState<number>(1);
@@ -123,6 +129,7 @@ export default function OnboardingPage() {
   const [submitError, setSubmitError] = useState<string>('');
 
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authEmailSignedIn, setAuthEmailSignedIn] = useState<string | null>(null);
   const [authMode, setAuthMode] = useState<'SIGN_IN' | 'SIGN_UP'>('SIGN_UP');
   const [authEmail, setAuthEmail] = useState<string>('');
   const [authPassword, setAuthPassword] = useState<string>('');
@@ -133,6 +140,7 @@ export default function OnboardingPage() {
     const supabase = createSupabaseBrowserClient();
     supabase.auth.getUser().then(({ data }) => {
       setAuthUserId(data.user?.id ?? null);
+      setAuthEmailSignedIn(data.user?.email ?? null);
     });
   }, []);
 
@@ -140,7 +148,7 @@ export default function OnboardingPage() {
     setAuthError('');
     setIsSigningIn(true);
     try {
-      const email = authEmail.trim() || form.email.trim();
+      const email = (authEmail || form.email).trim();
       if (!email || authPassword.length < 6) {
         throw new Error(
           'Enter a valid email and a password of at least 6 characters.'
@@ -151,6 +159,7 @@ export default function OnboardingPage() {
           ? await signUpWithEmail(email, authPassword)
           : await signInWithEmail(email, authPassword);
       setAuthUserId(user.id);
+      setAuthEmailSignedIn(user.email ?? email);
     } catch (err) {
       setAuthError(
         err instanceof Error ? err.message : 'Authentication failed.'
@@ -310,6 +319,11 @@ export default function OnboardingPage() {
       if (form.profession.trim().length < 2) {
         errors.profession = 'Profession is required';
       }
+
+      const { cleaned, digits } = normalizePhone(form.phone);
+      if (!cleaned || digits.length < 10) {
+        errors.phone = 'Mobile number is required (at least 10 digits)';
+      }
     }
 
     if (targetStep === 2) {
@@ -330,12 +344,14 @@ export default function OnboardingPage() {
   }
 
   function handleNext() {
+    setSubmitError('');
     if (validateStep(step)) {
       setStep((s) => Math.min(4, s + 1));
     }
   }
 
   function handleBack() {
+    setSubmitError('');
     setStep((s) => Math.max(1, s - 1));
   }
 
@@ -348,12 +364,28 @@ export default function OnboardingPage() {
       return;
     }
 
+    const { cleaned: cleanedPhone, digits: phoneDigits } = normalizePhone(
+      form.phone
+    );
+    if (!cleanedPhone || phoneDigits.length < 10) {
+      setFieldErrors({
+        phone: 'Mobile number is required (at least 10 digits)',
+      });
+      setSubmitError(
+        'Mobile number is required. Go back to Step 1 and enter at least 10 digits.'
+      );
+      return;
+    }
+
+    const normalizedGender: 'MALE' | 'FEMALE' =
+      form.gender.toUpperCase() === 'FEMALE' ? 'FEMALE' : 'MALE';
+
     setIsSubmitting(true);
 
     try {
       const parsed = profileOnboardingSchema.safeParse({
         name: form.name,
-        gender: form.gender,
+        gender: normalizedGender,
         age: form.age,
         city: form.city,
         education: form.education,
@@ -392,7 +424,7 @@ export default function OnboardingPage() {
 
       const astro: ProfileAstroData = {
         profileId: 'pending',
-        gender: d.gender,
+        gender: normalizedGender,
         subSect: d.subSect,
         gotra: d.gotra.trim(),
         rashi,
@@ -406,16 +438,16 @@ export default function OnboardingPage() {
 
       const profileId = await createProfile({
         profile: {
-          name: d.name,
+          name: d.name.trim(),
           age: d.age,
-          city: d.city,
-          education: d.education,
-          profession: d.profession,
-          bio: d.bio || 'Profile created via onboarding wizard.',
+          city: d.city.trim(),
+          education: d.education.trim(),
+          profession: d.profession.trim(),
+          bio: d.bio?.trim() || 'Profile created via onboarding wizard.',
           astro,
         },
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
+        email: (form.email || authEmailSignedIn || '').trim() || undefined,
+        phone: cleanedPhone,
         photoVisibility: d.photoVisibility,
       });
 
@@ -426,7 +458,7 @@ export default function OnboardingPage() {
           ? err.message
           : typeof err === 'object' && err !== null && 'message' in err
             ? String((err as { message: unknown }).message)
-            : 'Could not save profile to Supabase. Please try again.';
+            : 'Could not save profile. Please try again.';
       setSubmitError(message);
     } finally {
       setIsSubmitting(false);
@@ -497,9 +529,12 @@ export default function OnboardingPage() {
               </h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-sm font-medium">Full Name *</label>
+                  <label className="block text-sm font-medium">
+                    Full Name <span className="text-rose-600">*</span>
+                  </label>
                   <input
                     type="text"
+                    required
                     value={form.name}
                     onChange={(e) => updateField('name', e.target.value)}
                     placeholder="e.g., Siddharth Kulkarni"
@@ -512,7 +547,9 @@ export default function OnboardingPage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-medium">Gender *</label>
+                    <label className="block text-sm font-medium">
+                      Gender <span className="text-rose-600">*</span>
+                    </label>
                     <select
                       value={form.gender}
                       onChange={(e) =>
@@ -525,9 +562,12 @@ export default function OnboardingPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium">Age *</label>
+                    <label className="block text-sm font-medium">
+                      Age <span className="text-rose-600">*</span>
+                    </label>
                     <input
                       type="number"
+                      required
                       min={18}
                       max={75}
                       value={form.age}
@@ -541,9 +581,12 @@ export default function OnboardingPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium">Current City *</label>
+                  <label className="block text-sm font-medium">
+                    Current City <span className="text-rose-600">*</span>
+                  </label>
                   <input
                     type="text"
+                    required
                     value={form.city}
                     onChange={(e) => updateField('city', e.target.value)}
                     placeholder="e.g., Bengaluru"
@@ -573,9 +616,12 @@ export default function OnboardingPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium">Education *</label>
+                  <label className="block text-sm font-medium">
+                    Education <span className="text-rose-600">*</span>
+                  </label>
                   <input
                     type="text"
+                    required
                     value={form.education}
                     onChange={(e) => updateField('education', e.target.value)}
                     placeholder="e.g., B.E. / M.Tech"
@@ -587,16 +633,21 @@ export default function OnboardingPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium">Profession *</label>
+                  <label className="block text-sm font-medium">
+                    Profession <span className="text-rose-600">*</span>
+                  </label>
                   <input
                     type="text"
+                    required
                     value={form.profession}
                     onChange={(e) => updateField('profession', e.target.value)}
                     placeholder="e.g., Software Engineer"
                     className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
                   />
                   {fieldErrors.profession && (
-                    <p className="mt-1 text-xs text-rose-600">{fieldErrors.profession}</p>
+                    <p className="mt-1 text-xs text-rose-600">
+                      {fieldErrors.profession}
+                    </p>
                   )}
                 </div>
 
@@ -615,15 +666,23 @@ export default function OnboardingPage() {
 
                 <div>
                   <label className="block text-sm font-medium">
-                    Mobile Number (kept private until mutual acceptance)
+                    Mobile Number <span className="text-rose-600">*</span>{' '}
+                    <span className="text-xs font-normal text-stone-500">
+                      (private until unlocked)
+                    </span>
                   </label>
                   <input
                     type="tel"
+                    required
+                    minLength={10}
                     value={form.phone}
                     onChange={(e) => updateField('phone', e.target.value)}
                     placeholder="+91 98XXXXXXXX"
                     className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
                   />
+                  {fieldErrors.phone && (
+                    <p className="mt-1 text-xs text-rose-600">{fieldErrors.phone}</p>
+                  )}
                 </div>
               </div>
 
@@ -649,7 +708,9 @@ export default function OnboardingPage() {
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
-                    <label className="block text-sm font-medium">Sub-Sect *</label>
+                    <label className="block text-sm font-medium">
+                      Sub-Sect <span className="text-rose-600">*</span>
+                    </label>
                     <select
                       value={form.subSect}
                       onChange={(e) =>
@@ -669,7 +730,9 @@ export default function OnboardingPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium">Gotra *</label>
+                    <label className="block text-sm font-medium">
+                      Gotra <span className="text-rose-600">*</span>
+                    </label>
                     <select
                       value={
                         (GOTRA_VALUES as readonly string[]).includes(form.gotra)
@@ -705,7 +768,9 @@ export default function OnboardingPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium">Manglik Status *</label>
+                    <label className="block text-sm font-medium">
+                      Manglik Status <span className="text-rose-600">*</span>
+                    </label>
                     <select
                       value={form.manglikStatus}
                       onChange={(e) =>
@@ -761,7 +826,9 @@ export default function OnboardingPage() {
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-sm font-medium">Date of Birth *</label>
+                        <label className="block text-sm font-medium">
+                          Date of Birth <span className="text-rose-600">*</span>
+                        </label>
                         <input
                           type="date"
                           value={form.birthDate}
@@ -776,7 +843,8 @@ export default function OnboardingPage() {
                       </div>
                       <div>
                         <label className="block text-sm font-medium">
-                          Time of Birth (24h) *
+                          Time of Birth (24h){' '}
+                          <span className="text-rose-600">*</span>
                         </label>
                         <input
                           type="time"
@@ -791,7 +859,9 @@ export default function OnboardingPage() {
                         )}
                       </div>
                       <div>
-                        <label className="block text-sm font-medium">Birth City *</label>
+                        <label className="block text-sm font-medium">
+                          Birth City <span className="text-rose-600">*</span>
+                        </label>
                         <input
                           type="text"
                           value={form.birthCity}
@@ -852,7 +922,9 @@ export default function OnboardingPage() {
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                     <div>
-                      <label className="block text-sm font-medium">Rashi *</label>
+                      <label className="block text-sm font-medium">
+                        Rashi <span className="text-rose-600">*</span>
+                      </label>
                       <select
                         value={form.rashi}
                         onChange={(e) =>
@@ -871,7 +943,9 @@ export default function OnboardingPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium">Nakshatra *</label>
+                      <label className="block text-sm font-medium">
+                        Nakshatra <span className="text-rose-600">*</span>
+                      </label>
                       <select
                         value={form.nakshatra}
                         onChange={(e) =>
@@ -890,7 +964,9 @@ export default function OnboardingPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium">Pada (1–4) *</label>
+                      <label className="block text-sm font-medium">
+                        Pada (1–4) <span className="text-rose-600">*</span>
+                      </label>
                       <select
                         value={form.pada}
                         onChange={(e) => updateField('pada', e.target.value)}
@@ -1029,6 +1105,9 @@ export default function OnboardingPage() {
                   <p className="text-stone-600">
                     {form.education} • {form.profession}
                   </p>
+                  <p className="mt-1 text-stone-700">
+                    Phone: <strong>{form.phone || 'Missing (required)'}</strong>
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase text-stone-500">
@@ -1050,7 +1129,7 @@ export default function OnboardingPage() {
               </div>
 
               <p className="text-xs text-stone-500">
-                Contact details ({form.email || 'no email'} /{' '}
+                Contact details ({form.email || authEmailSignedIn || 'no email'} /{' '}
                 {form.phone || 'no phone'}) remain hidden until a match invitation is
                 mutually accepted.
               </p>
@@ -1115,7 +1194,7 @@ export default function OnboardingPage() {
                 </div>
               ) : (
                 <p className="text-xs font-medium text-emerald-700">
-                  ✓ Signed in — ready to save to Supabase.
+                  ✓ Ready to save profile.
                 </p>
               )}
 
@@ -1154,7 +1233,7 @@ export default function OnboardingPage() {
                 className="rounded-lg bg-emerald-700 px-6 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting
-                  ? 'Saving to Supabase...'
+                  ? 'Saving...'
                   : 'Create Profile & View Matches'}
               </button>
             )}
