@@ -1,615 +1,445 @@
 'use client';
 
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  MANGLIK_VALUES,
-  NAKSHATRA_VALUES,
-  RASHI_VALUES,
-  SUB_SECT_VALUES,
-} from '@/lib/validation/profile-schema';
-import { GOTRA_VALUES } from '@/lib/kundali/gotras';
-import {
-  EditableProfileData,
-  ProfilePhotoRecord,
-  deleteProfilePhoto,
-  fetchMyProfile,
-  fetchProfilePhotos,
-  setPrimaryProfilePhoto,
-  updateProfile,
-  uploadProfilePhoto,
-} from '@/lib/supabase/profiles';
-import { createSupabaseBrowserClient, signOut } from '@/lib/supabase/browser';
+import Link from 'next/link';
+import type { User } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/client';
 
-const MAX_PHOTOS = 5;
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+interface ProfileRow {
+  id: string;
+  owner_id?: string | null;
+  name?: string | null;
+  gender?: string | null;
+  age?: number | string | null;
+  city?: string | null;
+  sub_sect?: string | null;
+  gotra?: string | null;
+  rashi?: string | null;
+  nakshatra?: string | null;
+  profession?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
 
-export default function MyProfilePage() {
+const EMPTY_DRAFT: Partial<ProfileRow> = {
+  name: '',
+  gender: 'Male',
+  age: '',
+  city: '',
+  sub_sect: 'MADHWA',
+  gotra: '',
+  rashi: '',
+  nakshatra: '',
+  profession: '',
+  phone: '',
+};
+
+export default function ProfilePage() {
   const router = useRouter();
-  const [profile, setProfile] = useState<EditableProfileData | null>(null);
-  const [photos, setPhotos] = useState<ProfilePhotoRecord[]>([]);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [photoError, setPhotoError] = useState('');
+  const supabase = createClient();
+
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [draft, setDraft] = useState<Partial<ProfileRow>>(EMPTY_DRAFT);
+  const [hasActiveMembership, setHasActiveMembership] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [isSignedIn, setIsSignedIn] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const {
+        data: { user: currentUser },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !currentUser) {
+        router.replace('/login');
+        return;
+      }
+
+      setUser(currentUser);
+
+      // 1. Check active membership
+      const { data: payments } = await supabase
+        .from('membership_payments')
+        .select('id')
+        .eq('user_id', currentUser.id)
+        .eq('status', 'paid')
+        .limit(1);
+
+      setHasActiveMembership(Boolean(payments && payments.length > 0));
+
+      // 2. Load profile by owner_id first, fallback to id
+      let foundProfile: ProfileRow | null = null;
+
+      const byOwner = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('owner_id', currentUser.id)
+        .maybeSingle();
+
+      if (byOwner.data) {
+        foundProfile = byOwner.data as ProfileRow;
+      } else {
+        const byId = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', currentUser.id)
+          .maybeSingle();
+
+        if (byId.data) {
+          foundProfile = byId.data as ProfileRow;
+        }
+      }
+
+      if (foundProfile) {
+        setProfile(foundProfile);
+        setDraft(foundProfile);
+        setIsEditing(false);
+      } else {
+        // No profile yet: open directly in edit mode so user can create one
+        setProfile(null);
+        setDraft({ ...EMPTY_DRAFT, email: currentUser.email ?? '' });
+        setIsEditing(true);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load profile.');
+    } finally {
+      setLoading(false);
+    }
+  }, [router, supabase]);
 
   useEffect(() => {
-    async function load() {
-      try {
-        const supabase = createSupabaseBrowserClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+    loadData();
+  }, [loadData]);
 
-        if (!user) {
-          setIsSignedIn(false);
-          setLoading(false);
-          return;
-        }
-
-        setIsSignedIn(true);
-        const data = await fetchMyProfile();
-        setProfile(data);
-
-        if (data) {
-          const existingPhotos = await fetchProfilePhotos(data.id);
-          setPhotos(existingPhotos);
-        }
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Failed to load profile.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, []);
-
-  function updateField<K extends keyof EditableProfileData>(
-    key: K,
-    value: EditableProfileData[K]
-  ) {
-    setProfile((prev) => (prev ? { ...prev, [key]: value } : prev));
+  function startEdit() {
+    setError(null);
+    setMessage(null);
+    setDraft(profile ? { ...profile } : { ...EMPTY_DRAFT, email: user?.email ?? '' });
+    setIsEditing(true);
   }
 
-  async function handlePhotoUpload(e: ChangeEvent<HTMLInputElement>) {
-    if (!profile) return;
-    setPhotoError('');
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
-
-    if (photos.length + files.length > MAX_PHOTOS) {
-      setPhotoError(`You can upload a maximum of ${MAX_PHOTOS} photos.`);
-      return;
-    }
-
-    for (const file of files) {
-      if (!ALLOWED_TYPES.includes(file.type)) {
-        setPhotoError('Only JPEG, PNG, or WebP images are allowed.');
-        return;
-      }
-      if (file.size > MAX_SIZE_BYTES) {
-        setPhotoError(`${file.name} exceeds the 5 MB limit.`);
-        return;
-      }
-    }
-
-    setUploadingPhoto(true);
-    try {
-      const newlyUploaded: ProfilePhotoRecord[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const isFirst = photos.length === 0 && i === 0;
-        const record = await uploadProfilePhoto(profile.id, files[i], isFirst);
-        newlyUploaded.push(record);
-      }
-      setPhotos((prev) => [...prev, ...newlyUploaded]);
-    } catch (err) {
-      setPhotoError(
-        err instanceof Error
-          ? err.message
-          : typeof err === 'object' && err !== null && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : 'Could not upload photo.'
-      );
-    } finally {
-      setUploadingPhoto(false);
+  function cancelEdit() {
+    setError(null);
+    setMessage(null);
+    if (profile) {
+      setDraft({ ...profile });
+      setIsEditing(false);
     }
   }
 
-  async function handleMakePrimary(photoId: string) {
-    if (!profile) return;
-    setPhotoError('');
-    try {
-      await setPrimaryProfilePhoto(profile.id, photoId);
-      setPhotos((prev) =>
-        prev.map((p) => ({ ...p, is_primary: p.id === photoId }))
-      );
-    } catch (err) {
-      setPhotoError(
-        err instanceof Error ? err.message : 'Could not update primary photo.'
-      );
-    }
+  function updateField(field: keyof ProfileRow, value: string) {
+    setDraft((prev) => ({ ...prev, [field]: value }));
   }
 
-  async function handleDeletePhoto(photo: ProfilePhotoRecord) {
-    if (!profile) return;
-    setPhotoError('');
-    try {
-      await deleteProfilePhoto(photo);
-      const remaining = photos.filter((p) => p.id !== photo.id);
-
-      // Promote first remaining photo if primary was deleted
-      if (photo.is_primary && remaining.length > 0) {
-        await setPrimaryProfilePhoto(profile.id, remaining[0].id);
-        remaining[0] = { ...remaining[0], is_primary: true };
-      }
-
-      setPhotos(remaining);
-    } catch (err) {
-      setPhotoError(
-        err instanceof Error ? err.message : 'Could not delete photo.'
-      );
-    }
-  }
-
-  async function handleSave(e: FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!user) return;
 
     setSaving(true);
-    setMessage('');
-    setError('');
+    setError(null);
+    setMessage(null);
 
     try {
-      const { id, ...rest } = profile;
-      await updateProfile(id, rest);
-      setMessage('Profile updated successfully.');
+      const payload = {
+        name: (draft.name ?? '').trim(),
+        gender: (draft.gender ?? '').trim(),
+        age: draft.age === '' || draft.age == null ? null : Number(draft.age),
+        city: (draft.city ?? '').trim(),
+        sub_sect: (draft.sub_sect ?? '').trim(),
+        gotra: (draft.gotra ?? '').trim(),
+        rashi: (draft.rashi ?? '').trim(),
+        nakshatra: (draft.nakshatra ?? '').trim(),
+        profession: (draft.profession ?? '').trim(),
+        phone: (draft.phone ?? '').trim() || null,
+      };
+
+      if (profile) {
+        const { data, error: updateError } = await supabase
+          .from('profiles')
+          .update(payload)
+          .eq('id', profile.id)
+          .select('*')
+          .single();
+
+        if (updateError) throw updateError;
+        setProfile(data as ProfileRow);
+        setDraft(data as ProfileRow);
+      } else {
+        const { data, error: insertError } = await supabase
+          .from('profiles')
+          .insert({
+            ...payload,
+            owner_id: user.id,
+            email: user.email ?? null,
+          })
+          .select('*')
+          .single();
+
+        if (insertError) throw insertError;
+        setProfile(data as ProfileRow);
+        setDraft(data as ProfileRow);
+      }
+
+      setIsEditing(false);
+      setMessage('Profile saved successfully.');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : typeof err === 'object' && err !== null && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : 'Could not update profile.'
-      );
+      setError(err instanceof Error ? err.message : 'Failed to save profile.');
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleSignOut() {
-    await signOut();
-    router.push('/');
-    router.refresh();
-  }
-
   if (loading) {
     return (
-      <main className="mx-auto max-w-4xl px-6 py-12 text-sm text-stone-600">
-        Loading your profile...
-      </main>
-    );
-  }
-
-  if (!isSignedIn) {
-    return (
-      <main className="mx-auto max-w-xl px-6 py-16 text-center">
-        <h1 className="text-2xl font-bold text-stone-900">Sign in required</h1>
-        <p className="mt-2 text-sm text-stone-600">
-          Please register or sign in to view and edit your profile.
-        </p>
-        <Link
-          href="/onboarding"
-          className="mt-6 inline-block rounded-lg bg-amber-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-800"
-        >
-          Go to Registration
-        </Link>
-      </main>
-    );
-  }
-
-  if (!profile) {
-    return (
-      <main className="mx-auto max-w-xl px-6 py-16 text-center">
-        <h1 className="text-2xl font-bold text-stone-900">No profile yet</h1>
-        <p className="mt-2 text-sm text-stone-600">
-          You are signed in, but haven&apos;t completed your matrimony profile.
-        </p>
-        <Link
-          href="/onboarding"
-          className="mt-6 inline-block rounded-lg bg-amber-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-800"
-        >
-          Complete Registration
-        </Link>
+      <main className="mx-auto max-w-3xl px-6 py-12">
+        <p className="text-sm text-neutral-600">Loading your profile...</p>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <div className="mx-auto max-w-4xl px-6 py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-              My Profile
-            </p>
-            <h1 className="text-2xl font-bold text-stone-900">
-              View &amp; Edit Profile
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/matches?seeker=${profile.id}`}
-              className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-50"
-            >
-              View My Matches
-            </Link>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-100"
-            >
-              Sign Out
-            </button>
-          </div>
+    <main className="mx-auto max-w-3xl px-6 py-10">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-neutral-900">My Profile</h1>
+          <p className="text-sm text-neutral-600">
+            View your matrimony profile details. Click Edit to make changes.
+          </p>
         </div>
 
+        <div className="flex items-center gap-3">
+          {hasActiveMembership ? (
+            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">
+              ✓ Membership Active
+            </span>
+          ) : (
+            <Link
+              href="/matches"
+              className="rounded-md bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800"
+            >
+              Unlock Contacts (₹100)
+            </Link>
+          )}
+
+          {!isEditing && profile && (
+            <button
+              type="button"
+              onClick={startEdit}
+              className="rounded-md border border-neutral-300 bg-white px-4 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+            >
+              Edit Profile
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {message && (
+        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {message}
+        </div>
+      )}
+
+      {!isEditing && profile ? (
+        <div className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Name</dt>
+              <dd className="mt-1 text-sm font-medium text-neutral-900">{profile.name || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Gender</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.gender || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Age</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.age ?? '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">City</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.city || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Sub-sect</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.sub_sect || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Gotra</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.gotra || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Rashi</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.rashi || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Nakshatra</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.nakshatra || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Profession</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.profession || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Phone</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.phone || '—'}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Email</dt>
+              <dd className="mt-1 text-sm text-neutral-900">{profile.email || user?.email || '—'}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : (
         <form
           onSubmit={handleSave}
-          className="space-y-6 rounded-xl border border-stone-200 bg-white p-6 shadow-sm"
+          className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm space-y-5"
         >
-          {/* Photos Section */}
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-2">
-              <div>
-                <h2 className="text-lg font-semibold">
-                  Profile Photos ({photos.length}/{MAX_PHOTOS})
-                </h2>
-                <p className="text-xs text-stone-500">
-                  JPEG, PNG, or WebP • Max 5 MB each
-                </p>
-              </div>
-              <label
-                className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white ${
-                  photos.length >= MAX_PHOTOS || uploadingPhoto
-                    ? 'cursor-not-allowed bg-stone-400'
-                    : 'bg-stone-900 hover:bg-stone-800'
-                }`}
-              >
-                <span>
-                  {uploadingPhoto
-                    ? 'Uploading...'
-                    : photos.length >= MAX_PHOTOS
-                      ? 'Max 5 Photos Reached'
-                      : '+ Add Photos'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  disabled={photos.length >= MAX_PHOTOS || uploadingPhoto}
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            {photoError && (
-              <p className="text-xs text-rose-600">{photoError}</p>
-            )}
-
-            {photos.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-xs text-stone-500">
-                No photos uploaded yet. Click <strong>+ Add Photos</strong> to
-                upload up to {MAX_PHOTOS} images.
-              </p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                {photos.map((photo) => (
-                  <div
-                    key={photo.id}
-                    className="overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
-                  >
-                    <img
-                      src={photo.url}
-                      alt="Profile photo"
-                      className="h-32 w-full object-cover"
-                    />
-                    <div className="flex items-center justify-between gap-1 bg-white px-2 py-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => handleMakePrimary(photo.id)}
-                        className={`font-medium ${
-                          photo.is_primary
-                            ? 'text-amber-700'
-                            : 'text-stone-500 hover:text-stone-800'
-                        }`}
-                      >
-                        {photo.is_primary ? 'Primary' : 'Make Primary'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePhoto(photo)}
-                        className="text-rose-600 hover:underline"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Identity */}
-          <section className="space-y-4">
-            <h2 className="border-b border-stone-100 pb-2 text-lg font-semibold">
-              Identity &amp; Background
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-sm font-medium">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={profile.name}
-                  onChange={(e) => updateField('name', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium">Gender</label>
-                  <select
-                    value={profile.gender}
-                    onChange={(e) =>
-                      updateField('gender', e.target.value as 'MALE' | 'FEMALE')
-                    }
-                    className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                  >
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium">Age *</label>
-                  <input
-                    type="number"
-                    min={18}
-                    max={75}
-                    required
-                    value={profile.age}
-                    onChange={(e) => updateField('age', Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Current City *</label>
-                <input
-                  type="text"
-                  required
-                  value={profile.city}
-                  onChange={(e) => updateField('city', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Education *</label>
-                <input
-                  type="text"
-                  required
-                  value={profile.education}
-                  onChange={(e) => updateField('education', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Profession *</label>
-                <input
-                  type="text"
-                  required
-                  value={profile.profession}
-                  onChange={(e) => updateField('profession', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">
-                  Photo Visibility
-                </label>
-                <select
-                  value={profile.photoVisibility}
-                  onChange={(e) =>
-                    updateField('photoVisibility', e.target.value)
-                  }
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="PUBLIC_IN_APP">
-                    Visible to registered members
-                  </option>
-                  <option value="BLURRED_UNTIL_SHORTLIST">
-                    Blurred until shortlisted
-                  </option>
-                  <option value="MATCH_ONLY">Approved matches only</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">
-                  Private Email
-                </label>
-                <input
-                  type="email"
-                  value={profile.email}
-                  onChange={(e) => updateField('email', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">
-                  Private Phone
-                </label>
-                <input
-                  type="tel"
-                  value={profile.phone}
-                  onChange={(e) => updateField('phone', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                value={draft.name ?? ''}
+                onChange={(e) => updateField('name', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
             </div>
 
             <div>
-              <label className="block text-sm font-medium">Short Bio</label>
-              <textarea
-                rows={3}
-                value={profile.bio}
-                onChange={(e) => updateField('bio', e.target.value)}
-                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Gender</label>
+              <select
+                value={draft.gender ?? 'Male'}
+                onChange={(e) => updateField('gender', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              >
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Age</label>
+              <input
+                type="number"
+                min={18}
+                max={99}
+                value={draft.age ?? ''}
+                onChange={(e) => updateField('age', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
               />
             </div>
-          </section>
 
-          {/* Lineage & Kundali */}
-          <section className="space-y-4">
-            <h2 className="border-b border-stone-100 pb-2 text-lg font-semibold">
-              Lineage &amp; Kundali Details
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className="block text-sm font-medium">Sub-Sect</label>
-                <select
-                  value={profile.subSect}
-                  onChange={(e) => updateField('subSect', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {SUB_SECT_VALUES.map((sect) => (
-                    <option key={sect} value={sect}>
-                      {sect}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Gotra</label>
-                <select
-                  value={
-                    (GOTRA_VALUES as readonly string[]).includes(profile.gotra)
-                      ? profile.gotra
-                      : 'Other'
-                  }
-                  onChange={(e) => updateField('gotra', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {GOTRA_VALUES.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">
-                  Manglik Status
-                </label>
-                <select
-                  value={profile.manglikStatus}
-                  onChange={(e) => updateField('manglikStatus', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {MANGLIK_VALUES.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Rashi</label>
-                <select
-                  value={profile.rashi}
-                  onChange={(e) => updateField('rashi', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {RASHI_VALUES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Nakshatra</label>
-                <select
-                  value={profile.nakshatra}
-                  onChange={(e) => updateField('nakshatra', e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {NAKSHATRA_VALUES.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium">Pada (1–4)</label>
-                <select
-                  value={String(profile.pada)}
-                  onChange={(e) => updateField('pada', Number(e.target.value))}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-                >
-                  {[1, 2, 3, 4].map((p) => (
-                    <option key={p} value={String(p)}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">City</label>
+              <input
+                type="text"
+                value={draft.city ?? ''}
+                onChange={(e) => updateField('city', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
             </div>
-          </section>
 
-          {message && (
-            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-              ✓ {message}
-            </p>
-          )}
-          {error && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-              {error}
-            </p>
-          )}
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Sub-sect</label>
+              <select
+                value={draft.sub_sect ?? 'MADHWA'}
+                onChange={(e) => updateField('sub_sect', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              >
+                <option value="MADHWA">Madhwa</option>
+                <option value="SMARTHA">Smartha</option>
+                <option value="SRI_VAISHNAVA">Sri Vaishnava</option>
+              </select>
+            </div>
 
-          <div className="flex justify-end border-t border-stone-100 pt-4">
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Gotra</label>
+              <input
+                type="text"
+                value={draft.gotra ?? ''}
+                onChange={(e) => updateField('gotra', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Rashi</label>
+              <input
+                type="text"
+                value={draft.rashi ?? ''}
+                onChange={(e) => updateField('rashi', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Nakshatra</label>
+              <input
+                type="text"
+                value={draft.nakshatra ?? ''}
+                onChange={(e) => updateField('nakshatra', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Profession</label>
+              <input
+                type="text"
+                value={draft.profession ?? ''}
+                onChange={(e) => updateField('profession', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 mb-1">Phone</label>
+              <input
+                type="tel"
+                value={draft.phone ?? ''}
+                onChange={(e) => updateField('phone', e.target.value)}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            {profile && (
+              <button
+                type="button"
+                onClick={cancelEdit}
+                disabled={saving}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+            )}
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-emerald-700 px-6 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="rounded-md bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-800 disabled:opacity-60"
             >
               {saving ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>
-      </div>
+      )}
     </main>
   );
 }

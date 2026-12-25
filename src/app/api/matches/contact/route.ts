@@ -124,7 +124,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Extract contact fields without assuming a single column name
+    // 3. Persist the unlock so it stays unlocked across reloads/navigation
+    const targetId =
+      typeof profileRow.id === 'string' ? profileRow.id : profileId;
+
+    await adminClient.from('unlocked_contacts').upsert(
+      {
+        viewer_user_id: user.id,
+        target_profile_id: targetId,
+      },
+      { onConflict: 'viewer_user_id,target_profile_id' }
+    );
+
+    // 4. Extract contact details safely
     const email =
       (typeof profileRow.email === 'string' && profileRow.email) ||
       (typeof profileRow.contact_email === 'string' && profileRow.contact_email) ||
@@ -155,7 +167,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({
-      profileId,
+      profileId: targetId,
       email: resolvedEmail ?? 'Not provided',
       phone: phone ?? undefined,
     });
@@ -163,7 +175,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error ? err.message : 'Failed to unlock contact details.',
+          err instanceof Error
+            ? err.message
+            : 'Failed to unlock contact details.',
       },
       { status: 500 }
     );

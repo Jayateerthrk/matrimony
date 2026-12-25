@@ -1,0 +1,156 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
+
+export default function LoginPage() {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      if (mode === 'login') {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+
+        if (signInError) throw signInError;
+        router.push('/matches');
+        router.refresh();
+      } else {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+        });
+
+        if (signUpError) throw signUpError;
+
+        if (data.session) {
+          router.push('/onboarding');
+          router.refresh();
+        } else {
+          setMessage('Account created. Check your email to confirm, then sign in.');
+          setMode('login');
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto flex min-h-[70vh] max-w-md items-center px-6 py-12">
+      <div className="w-full rounded-xl border border-neutral-200 bg-white p-6 shadow-sm">
+        <h1 className="text-2xl font-bold text-neutral-900">
+          {mode === 'login' ? 'Sign In' : 'Create Account'}
+        </h1>
+        <p className="mt-1 text-sm text-neutral-600">
+          {mode === 'login'
+            ? 'Sign in to access your profile, matches, and unlocked contacts.'
+            : 'Register for free browsing and profile setup.'}
+        </p>
+
+        {error && (
+          <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {message && (
+          <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            {message}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-700">
+              Email
+            </label>
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-neutral-700">
+              Password
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full rounded-md bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
+          >
+            {submitting
+              ? mode === 'login'
+                ? 'Signing in...'
+                : 'Creating account...'
+              : mode === 'login'
+              ? 'Sign In'
+              : 'Sign Up'}
+          </button>
+        </form>
+
+        <div className="mt-4 text-center text-sm text-neutral-600">
+          {mode === 'login' ? (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setMessage(null);
+                setMode('signup');
+              }}
+              className="font-medium text-amber-800 underline"
+            >
+              Need an account? Sign up
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setMessage(null);
+                setMode('login');
+              }}
+              className="font-medium text-amber-800 underline"
+            >
+              Already have an account? Sign in
+            </button>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

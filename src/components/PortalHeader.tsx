@@ -2,90 +2,130 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
-
-const BASE_NAV_LINKS = [
-  { href: '/', label: 'Home' },
-  { href: '/#how-it-works', label: 'How It Works' },
-  { href: '/#benefits', label: 'Benefits' },
-  { href: '/matches', label: 'Match Workbench' },
-];
+import { usePathname, useRouter } from 'next/navigation';
+import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/client';
 
 export function PortalHeader() {
+  const router = useRouter();
   const pathname = usePathname();
-  const [isSignedIn, setIsSignedIn] = useState<boolean>(false);
+  const supabase = createClient();
+  const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
-    const supabase = createSupabaseBrowserClient();
+    let active = true;
 
-    supabase.auth.getUser().then(({ data }) => {
-      setIsSignedIn(Boolean(data.user));
-    });
+    supabase.auth
+      .getUser()
+      .then(({ data }: { data: { user: User | null } }) => {
+        if (active) setUser(data.user ?? null);
+      });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setIsSignedIn(Boolean(session?.user));
-    });
+    } = supabase.auth.onAuthStateChange(
+      (_event: AuthChangeEvent, session: Session | null) => {
+        if (active) setUser(session?.user ?? null);
+      }
+    );
 
-    return () => subscription.unsubscribe();
-  }, []);
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [supabase]);
 
-  const navLinks = isSignedIn
-    ? [...BASE_NAV_LINKS, { href: '/profile', label: 'My Profile' }]
-    : [...BASE_NAV_LINKS, { href: '/onboarding', label: 'Register' }];
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    router.push('/login');
+    router.refresh();
+  }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
-        <Link href="/" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-700 text-sm font-bold text-white">
+    <header className="border-b border-neutral-200 bg-white">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+        {/* Brand */}
+        <Link href="/" className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-700 text-sm font-bold text-white">
             VM
-          </span>
-          <div>
-            <div className="text-sm font-bold leading-tight text-stone-900">
+          </div>
+          <div className="leading-tight">
+            <div className="text-sm font-semibold text-neutral-900">
               Brahmin Matrimony
             </div>
-            <div className="text-[11px] font-medium text-stone-500">
+            <div className="text-xs text-neutral-500">
               Deterministic Kundali Portal
             </div>
           </div>
         </Link>
 
-        <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
-          {navLinks.map((link) => {
-            const isActive = link.href === pathname;
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-amber-50 text-amber-800'
-                    : 'text-stone-700 hover:bg-stone-100 hover:text-stone-900'
-                }`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
+        {/* Navigation */}
+        <nav className="hidden items-center gap-1 md:flex">
+          <Link
+            href="/"
+            className={`rounded-md px-3 py-2 text-sm font-medium ${
+              pathname === '/'
+                ? 'bg-amber-50 text-amber-800'
+                : 'text-neutral-700 hover:bg-neutral-100'
+            }`}
+          >
+            Home
+          </Link>
+          <Link
+            href="/#how-it-works"
+            className="rounded-md px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+          >
+            How It Works
+          </Link>
+          <Link
+            href="/#benefits"
+            className="rounded-md px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+          >
+            Benefits
+          </Link>
+          <Link
+            href="/matches"
+            className={`rounded-md px-3 py-2 text-sm font-medium ${
+              pathname === '/matches'
+                ? 'bg-amber-50 text-amber-800'
+                : 'text-neutral-700 hover:bg-neutral-100'
+            }`}
+          >
+            Match Workbench
+          </Link>
+          <Link
+            href="/profile"
+            className={`rounded-md px-3 py-2 text-sm font-medium ${
+              pathname === '/profile'
+                ? 'bg-amber-50 text-amber-800'
+                : 'text-neutral-700 hover:bg-neutral-100'
+            }`}
+          >
+            My Profile
+          </Link>
         </nav>
 
-        <div className="flex items-center gap-2">
-          {isSignedIn ? (
-            <Link
-              href="/profile"
-              className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-800"
-            >
-              My Profile
-            </Link>
+        {/* Auth Action */}
+        <div className="flex items-center gap-3">
+          {user ? (
+            <>
+              <span className="hidden max-w-[160px] truncate text-xs text-neutral-500 lg:inline">
+                {user.email}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+              >
+                Logout
+              </button>
+            </>
           ) : (
             <Link
-              href="/onboarding"
-              className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-800"
+              href="/login"
+              className="rounded-md bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
             >
-              Register Free
+              Sign In
             </Link>
           )}
         </div>
