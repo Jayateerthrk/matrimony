@@ -250,48 +250,66 @@ function MatchesContent() {
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-6xl px-6 py-12">
-        <p className="text-sm text-stone-600">Loading match workbench...</p>
+      <main className="min-h-[70vh] bg-[#FFFDF9] px-4 py-12 sm:px-6">
+        <div className="mx-auto max-w-7xl animate-pulse space-y-5">
+          <div className="h-48 rounded-3xl bg-[#1E3A5F]/15" />
+          <div className="h-24 rounded-2xl bg-white shadow-sm" />
+          <div className="grid gap-5 md:grid-cols-3">
+            <div className="h-80 rounded-2xl bg-white shadow-sm" />
+            <div className="h-80 rounded-2xl bg-white shadow-sm" />
+            <div className="h-80 rounded-2xl bg-white shadow-sm" />
+          </div>
+        </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <div className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-stone-900">Match Workbench</h1>
-            <p className="text-sm text-stone-600">
-              Browse full profile details and Kundali free. Photos and direct contact
-              details unlock with a ₹100 membership.
-            </p>
-          </div>
+    <main className="min-h-screen bg-gradient-to-b from-[#EFF6FF] via-[#F8FAFC] to-[#FFFDF9] text-slate-900">
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10">
+        <section className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F2942] via-[#1E3A5F] to-[#2B527A] px-6 py-7 text-white shadow-lg shadow-[#0F2942]/15 sm:px-8 sm:py-9">
+          <div className="pointer-events-none absolute -right-12 -top-20 h-64 w-64 rounded-full border border-white/10" />
+          <div className="pointer-events-none absolute -right-2 -top-10 h-44 w-44 rounded-full border border-white/10" />
+          <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-50">
+                <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
+                Private match discovery
+              </div>
+              <h1 className="mt-4 font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+                Match Workbench
+              </h1>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-blue-100 sm:text-base">
+                Explore compatible profiles and Kundali details. Membership unlocks
+                photos and direct contact information.
+              </p>
+            </div>
 
-          <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3">
             {hasActiveMembership ? (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-full border border-emerald-200/40 bg-emerald-400/15 px-3.5 py-2 text-xs font-semibold text-emerald-50">
                 ✓ Membership Active
               </span>
             ) : (
               <Link
                 href="/profile"
-                className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-800"
+                className="rounded-xl bg-[#D97706] px-4 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-[#B45309] sm:text-sm"
               >
                 Unlock Photos &amp; Contacts (₹100)
               </Link>
             )}
+            </div>
           </div>
-        </div>
+        </section>
 
         {error && (
-          <div className="mb-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-sm">
             {error}
           </div>
         )}
 
         {!myGender && (
-          <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm">
             Complete your gender on{' '}
             <Link href="/profile" className="font-semibold underline">
               My Profile
@@ -301,13 +319,23 @@ function MatchesContent() {
         )}
 
         {/* Filter Bar */}
-        <div className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-6">
+        <section className="mb-6 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm shadow-slate-200/50 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#0F2942]">Find your match</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Refine by location, age, profession, or community.</p>
+            </div>
+            <span className="rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1E3A5F]">
+              {filteredMatches.length} {filteredMatches.length === 1 ? 'profile' : 'profiles'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <input
             type="text"
             value={cityFilter}
             onChange={(e) => setCityFilter(e.target.value)}
             placeholder="Location / City"
-            className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2.5 text-sm outline-none transition focus:border-[#1E3A5F] focus:bg-white focus:ring-2 focus:ring-[#1E3A5F]/15"
           />
           <input
             type="number"
@@ -316,7 +344,7 @@ function MatchesContent() {
             value={minAge}
             onChange={(e) => setMinAge(e.target.value)}
             placeholder="Min Age"
-            className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2.5 text-sm outline-none transition focus:border-[#1E3A5F] focus:bg-white focus:ring-2 focus:ring-[#1E3A5F]/15"
           />
           <input
             type="number"
@@ -325,19 +353,19 @@ function MatchesContent() {
             value={maxAge}
             onChange={(e) => setMaxAge(e.target.value)}
             placeholder="Max Age"
-            className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2.5 text-sm outline-none transition focus:border-[#1E3A5F] focus:bg-white focus:ring-2 focus:ring-[#1E3A5F]/15"
           />
           <input
             type="text"
             value={professionFilter}
             onChange={(e) => setProfessionFilter(e.target.value)}
             placeholder="Profession"
-            className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2.5 text-sm outline-none transition focus:border-[#1E3A5F] focus:bg-white focus:ring-2 focus:ring-[#1E3A5F]/15"
           />
           <select
             value={subSectFilter}
             onChange={(e) => setSubSectFilter(e.target.value)}
-            className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
+            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2.5 text-sm outline-none transition focus:border-[#1E3A5F] focus:bg-white focus:ring-2 focus:ring-[#1E3A5F]/15"
           >
             <option value="ALL">All Sub-sects</option>
             <option value="MADHWA">Madhwa</option>
@@ -347,19 +375,20 @@ function MatchesContent() {
           <button
             type="button"
             onClick={clearFilters}
-            className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-[#1E3A5F] transition hover:border-[#1E3A5F]/40 hover:bg-slate-50"
           >
             Clear Filters
           </button>
-        </div>
+          </div>
+        </section>
 
         {/* Results */}
         {filteredMatches.length === 0 ? (
-          <div className="rounded-xl border border-stone-200 bg-white px-6 py-12 text-center text-sm text-stone-600 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center text-sm text-slate-600 shadow-sm">
             No matching profiles found for the current criteria.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {filteredMatches.map((match) => {
               const photoUrl = photosByProfile[match.id];
               const isPhotoUnlocked =
@@ -368,10 +397,10 @@ function MatchesContent() {
               return (
                 <article
                   key={match.id}
-                  className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm"
+                  className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#1E3A5F]/25 hover:shadow-lg hover:shadow-[#0F2942]/10"
                 >
                   {/* Photo Area */}
-                  <div className="relative h-52 w-full bg-stone-100">
+                  <div className="relative h-56 w-full bg-gradient-to-br from-[#EFF6FF] to-[#E2E8F0]">
                     {photoUrl ? (
                       <img
                         src={photoUrl}
@@ -381,42 +410,45 @@ function MatchesContent() {
                         }`}
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-sm text-stone-400">
-                        No photo uploaded
+                        <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-slate-500">
+                          <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/80 bg-white/80 font-serif text-xl font-semibold text-[#1E3A5F] shadow-sm">
+                            {match.name.trim().slice(0, 1).toUpperCase() || 'M'}
+                          </span>
+                          <span>No photo uploaded</span>
                       </div>
                     )}
 
                     {!isPhotoUnlocked && (
                       <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                        <span className="rounded-full bg-stone-900/80 px-3 py-1 text-xs font-semibold text-white">
-                          Locked
+                        <span className="rounded-full border border-white/20 bg-[#0F2942]/85 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg backdrop-blur-sm">
+                          🔒 Photo locked
                         </span>
                       </div>
                     )}
                   </div>
 
                   {/* Details */}
-                  <div className="space-y-2 p-4 text-sm">
+                  <div className="space-y-3 p-5 text-sm">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h2 className="text-base font-bold text-stone-900">
+                        <h2 className="font-serif text-lg font-semibold text-[#0F2942]">
                           {match.name}
                         </h2>
-                        <p className="text-xs text-stone-600">
+                        <p className="mt-0.5 text-xs text-slate-500">
                           {match.age ?? '—'} yrs • {match.city || '—'}
                         </p>
                       </div>
-                      <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
                         {match.sub_sect || '—'}
                       </span>
                     </div>
 
-                    <p className="text-xs text-stone-700">
+                    <p className="text-xs leading-relaxed text-slate-700">
                       <strong>Education:</strong> {match.education || '—'} •{' '}
                       <strong>Profession:</strong> {match.profession || '—'}
                     </p>
 
-                    <div className="rounded-lg bg-stone-50 p-2.5 text-xs text-stone-700">
+                    <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3 text-xs leading-relaxed text-slate-700">
                       <p>
                         <strong>Gotra:</strong> {match.gotra || '—'} •{' '}
                         <strong>Manglik:</strong> {match.manglik_status || '—'}
@@ -435,9 +467,9 @@ function MatchesContent() {
                     )}
 
                     {/* Contact Details */}
-                    <div className="border-t border-stone-100 pt-2.5 text-xs">
+                    <div className="border-t border-slate-100 pt-3 text-xs">
                       {hasActiveMembership ? (
-                        <div className="space-y-0.5 text-stone-800">
+                        <div className="space-y-1 text-slate-700">
                           <p>
                             <strong>Phone:</strong> {match.phone || 'Not provided'}
                           </p>
@@ -446,7 +478,7 @@ function MatchesContent() {
                           </p>
                         </div>
                       ) : (
-                        <p className="text-stone-500">
+                        <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
                           🔒 Contact details hidden — unlock with ₹100 membership.
                         </p>
                       )}
