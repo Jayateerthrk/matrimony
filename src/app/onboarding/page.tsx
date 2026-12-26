@@ -116,6 +116,17 @@ function normalizePhone(raw: string): { cleaned: string; digits: string } {
   return { cleaned, digits };
 }
 
+function clearLegacyDrafts() {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem('onboarding_draft');
+  window.sessionStorage.removeItem('onboarding_draft');
+  for (const key of Object.keys(window.sessionStorage)) {
+    if (key.startsWith('onboarding_draft_')) {
+      window.sessionStorage.removeItem(key);
+    }
+  }
+}
+
 export default function OnboardingPage() {
   const router = useRouter();
   const [step, setStep] = useState<number>(1);
@@ -137,29 +148,76 @@ export default function OnboardingPage() {
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
 
   useEffect(() => {
+    clearLegacyDrafts();
     const supabase = createSupabaseBrowserClient();
+    let active = true;
+
     supabase.auth.getUser().then(({ data }) => {
-      setAuthUserId(data.user?.id ?? null);
-      setAuthEmailSignedIn(data.user?.email ?? null);
+      if (!active) return;
+      const user = data.user ?? null;
+      setAuthUserId(user?.id ?? null);
+      setAuthEmailSignedIn(user?.email ?? null);
+      if (user?.email) {
+        setAuthEmail(user.email);
+        setForm((prev) => ({ ...prev, email: user.email ?? prev.email }));
+      }
     });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      const user = session?.user ?? null;
+      setAuthUserId(user?.id ?? null);
+      setAuthEmailSignedIn(user?.email ?? null);
+      if (user?.email) {
+        setAuthEmail(user.email);
+        setForm((prev) => ({ ...prev, email: user.email ?? prev.email }));
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   async function handleEmailAuth() {
     setAuthError('');
     setIsSigningIn(true);
     try {
-      const email = (authEmail || form.email).trim();
+      const email = (authEmail || form.email).trim().toLowerCase();
       if (!email || authPassword.length < 6) {
         throw new Error(
           'Enter a valid email and a password of at least 6 characters.'
         );
       }
-      const user =
-        authMode === 'SIGN_UP'
-          ? await signUpWithEmail(email, authPassword)
-          : await signInWithEmail(email, authPassword);
-      setAuthUserId(user.id);
-      setAuthEmailSignedIn(user.email ?? email);
+
+      if (authMode === 'SIGN_IN') {
+        const user = await signInWithEmail(email, authPassword);
+        setAuthUserId(user.id);
+        setAuthEmailSignedIn(user.email ?? email);
+        setForm((prev) => ({ ...prev, email: user.email ?? email }));
+        return;
+      }
+
+      try {
+        const user = await signUpWithEmail(email, authPassword);
+        setAuthUserId(user.id);
+        setAuthEmailSignedIn(user.email ?? email);
+        setForm((prev) => ({ ...prev, email: user.email ?? email }));
+      } catch (signUpErr) {
+        const msg =
+          signUpErr instanceof Error ? signUpErr.message : 'Sign up failed.';
+        if (/already registered|already exists/i.test(msg)) {
+          const user = await signInWithEmail(email, authPassword);
+          setAuthUserId(user.id);
+          setAuthEmailSignedIn(user.email ?? email);
+          setForm((prev) => ({ ...prev, email: user.email ?? email }));
+          return;
+        }
+        throw signUpErr;
+      }
     } catch (err) {
       setAuthError(
         err instanceof Error ? err.message : 'Authentication failed.'
@@ -446,11 +504,12 @@ export default function OnboardingPage() {
           bio: d.bio?.trim() || 'Profile created via onboarding wizard.',
           astro,
         },
-        email: (form.email || authEmailSignedIn || '').trim() || undefined,
+        email: (authEmailSignedIn || form.email || '').trim() || undefined,
         phone: cleanedPhone,
         photoVisibility: d.photoVisibility,
       });
 
+      clearLegacyDrafts();
       router.push(`/matches?seeker=${profileId}`);
     } catch (err) {
       const message =
@@ -657,10 +716,13 @@ export default function OnboardingPage() {
                   </label>
                   <input
                     type="email"
-                    value={form.email}
+                    value={authEmailSignedIn ?? form.email}
+                    readOnly={Boolean(authEmailSignedIn)}
                     onChange={(e) => updateField('email', e.target.value)}
                     placeholder="name@example.com"
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                    className={`mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm ${
+                      authEmailSignedIn ? 'bg-stone-100 text-stone-600' : ''
+                    }`}
                   />
                 </div>
 
@@ -1129,7 +1191,7 @@ export default function OnboardingPage() {
               </div>
 
               <p className="text-xs text-stone-500">
-                Contact details ({form.email || authEmailSignedIn || 'no email'} /{' '}
+                Contact details ({authEmailSignedIn || form.email || 'no email'} /{' '}
                 {form.phone || 'no phone'}) remain hidden until a match invitation is
                 mutually accepted.
               </p>
@@ -1145,11 +1207,12 @@ export default function OnboardingPage() {
                     </p>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setAuthError('');
                         setAuthMode((m) =>
                           m === 'SIGN_UP' ? 'SIGN_IN' : 'SIGN_UP'
-                        )
-                      }
+                        );
+                      }}
                       className="text-xs font-medium text-amber-900 underline"
                     >
                       {authMode === 'SIGN_UP'
@@ -1194,7 +1257,7 @@ export default function OnboardingPage() {
                 </div>
               ) : (
                 <p className="text-xs font-medium text-emerald-700">
-                  ✓ Ready to save profile.
+                  ✓ Ready to save profile as {authEmailSignedIn}.
                 </p>
               )}
 

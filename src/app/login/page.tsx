@@ -1,12 +1,31 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
+function clearOnboardingDrafts() {
+  if (typeof window === 'undefined') return;
+
+  window.localStorage.removeItem('onboarding_draft');
+  window.sessionStorage.removeItem('onboarding_draft');
+
+  for (const key of Object.keys(window.localStorage)) {
+    if (key.startsWith('onboarding_draft')) {
+      window.localStorage.removeItem(key);
+    }
+  }
+
+  for (const key of Object.keys(window.sessionStorage)) {
+    if (key.startsWith('onboarding_draft')) {
+      window.sessionStorage.removeItem(key);
+    }
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -21,30 +40,58 @@ export default function LoginPage() {
     setError(null);
     setMessage(null);
 
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
       if (mode === 'login') {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
+        clearOnboardingDrafts();
+
+        const { data, error: signInError } =
+          await supabase.auth.signInWithPassword({
+            email: normalizedEmail,
+            password,
+          });
 
         if (signInError) throw signInError;
-        router.push('/matches');
+        if (!data.session) {
+          throw new Error('Could not establish a login session. Please try again.');
+        }
+
+        router.replace(`/matches?seeker=${data.session.user.id}`);
         router.refresh();
       } else {
+        // Ensure a prior session cannot leak into the new registration
+        try {
+          await supabase.auth.signOut({ scope: 'local' });
+        } catch {
+          await supabase.auth.signOut();
+        }
+        clearOnboardingDrafts();
+
         const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: normalizedEmail,
           password,
         });
 
         if (signUpError) throw signUpError;
 
         if (data.session) {
-          router.push('/onboarding');
+          const sessionEmail = data.session.user.email?.toLowerCase();
+          if (sessionEmail && sessionEmail !== normalizedEmail) {
+            throw new Error(
+              `Active session belongs to ${data.session.user.email}, not ${normalizedEmail}. Please log out and try again.`
+            );
+          }
+
+          router.replace('/onboarding');
           router.refresh();
         } else {
-          setMessage('Account created. Check your email to confirm, then sign in.');
+          setMessage(
+            `Account created for ${normalizedEmail}. Check your email to confirm, then sign in.`
+          );
+          setPassword('');
           setMode('login');
+          router.refresh();
         }
       }
     } catch (err) {

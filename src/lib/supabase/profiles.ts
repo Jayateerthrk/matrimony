@@ -23,6 +23,30 @@ interface ProfileRow {
   phone?: string | null;
 }
 
+async function getAuthenticatedUser(
+  supabase: ReturnType<typeof createSupabaseBrowserClient>,
+  fallbackMessage: string
+) {
+  let {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    const { data: refreshed, error: refreshError } =
+      await supabase.auth.refreshSession();
+    user = refreshed.user ?? null;
+    authError = refreshError ?? authError;
+  }
+
+  if (!user) {
+    const detail = authError?.message ? ` (${authError.message})` : '';
+    throw new Error(`${fallbackMessage}${detail}`);
+  }
+
+  return user;
+}
+
 function normalizeGenderUpper(gender?: string | null): 'MALE' | 'FEMALE' {
   const g = (gender ?? '').trim().toUpperCase();
   return g === 'FEMALE' || g === 'F' || g === 'BRIDE' || g === 'WOMAN'
@@ -82,13 +106,10 @@ export async function createProfile(input: {
   photoVisibility: string;
 }): Promise<string> {
   const supabase = createSupabaseBrowserClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error('Please sign in before creating a profile.');
-  }
+  const user = await getAuthenticatedUser(
+    supabase,
+    'Please sign in before creating a profile.'
+  );
 
   const { profile, email, phone, photoVisibility } = input;
   const cleanedPhone = normalizePhone(phone);
@@ -128,12 +149,15 @@ export async function createProfile(input: {
   // Keep profile_contacts in sync as well
   const { error: contactError } = await supabase
     .from('profile_contacts')
-    .upsert({
-      profile_id: data.id,
-      owner_id: user.id,
-      email: cleanedEmail,
-      phone: cleanedPhone,
-    });
+    .upsert(
+      {
+        profile_id: data.id,
+        owner_id: user.id,
+        email: cleanedEmail,
+        phone: cleanedPhone,
+      },
+      { onConflict: 'profile_id' }
+    );
 
   if (contactError) {
     console.warn('profile_contacts sync warning:', contactError.message);
@@ -165,9 +189,14 @@ export interface EditableProfileData {
 
 export async function fetchMyProfile(): Promise<EditableProfileData | null> {
   const supabase = createSupabaseBrowserClient();
-  const {
+  let {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (!user) {
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    user = refreshed.user ?? null;
+  }
 
   if (!user) return null;
 
@@ -218,13 +247,10 @@ export async function updateProfile(
   input: Omit<EditableProfileData, 'id'>
 ): Promise<void> {
   const supabase = createSupabaseBrowserClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error('Please sign in to update your profile.');
-  }
+  const user = await getAuthenticatedUser(
+    supabase,
+    'Please sign in to update your profile.'
+  );
 
   const cleanedPhone = normalizePhone(input.phone);
   const cleanedEmail = input.email.trim() || user.email || null;
@@ -258,12 +284,15 @@ export async function updateProfile(
 
   const { error: contactError } = await supabase
     .from('profile_contacts')
-    .upsert({
-      profile_id: profileId,
-      owner_id: user.id,
-      email: cleanedEmail,
-      phone: cleanedPhone,
-    });
+    .upsert(
+      {
+        profile_id: profileId,
+        owner_id: user.id,
+        email: cleanedEmail,
+        phone: cleanedPhone,
+      },
+      { onConflict: 'profile_id' }
+    );
 
   if (contactError) throw contactError;
 }
@@ -299,11 +328,10 @@ export async function uploadProfilePhoto(
   isPrimary: boolean
 ): Promise<ProfilePhotoRecord> {
   const supabase = createSupabaseBrowserClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error('Please sign in to upload photos.');
+  const user = await getAuthenticatedUser(
+    supabase,
+    'Please sign in to upload photos.'
+  );
 
   const ext = file.name.split('.').pop() || 'jpg';
   const storagePath = `${user.id}/${profileId}/${Date.now()}-${Math.random()

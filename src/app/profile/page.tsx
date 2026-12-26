@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 
@@ -21,6 +20,26 @@ interface ProfileRow {
   email?: string | null;
   phone?: string | null;
   has_active_membership?: boolean | null;
+}
+
+interface RazorpaySuccessResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayInstance {
+  open: () => void;
+}
+
+interface RazorpayConstructor {
+  new (options: Record<string, unknown>): RazorpayInstance;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: RazorpayConstructor;
+  }
 }
 
 const EMPTY_DRAFT: Partial<ProfileRow> = {
@@ -43,6 +62,35 @@ function normalizeGenderUpper(gender?: string | null): 'MALE' | 'FEMALE' | '' {
   return '';
 }
 
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve(false);
+      return;
+    }
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function ProfilePage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -55,6 +103,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -148,8 +197,21 @@ export default function ProfilePage() {
         setDraft({ ...EMPTY_DRAFT, email: currentUser.email ?? '' });
         setIsEditing(true);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load profile.');
+    } catch (err: unknown) {
+      const e = err as {
+        message?: string;
+        details?: string;
+        hint?: string;
+        code?: string;
+      };
+      console.error('Load profile error:', err);
+      const parts = [
+        e?.message,
+        e?.details,
+        e?.hint,
+        e?.code ? `(${e.code})` : '',
+      ].filter(Boolean);
+      setError(parts.length > 0 ? parts.join(' — ') : 'Failed to load profile.');
     } finally {
       setLoading(false);
     }
@@ -158,6 +220,124 @@ export default function ProfilePage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  async function handleUnlockContacts() {
+    setError(null);
+    setMessage(null);
+    setUnlocking(true);
+
+    try {
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        throw new Error(
+          'Unable to load Razorpay Checkout. Check your network and try again.'
+        );
+      }
+
+      let {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        session = refreshed.session ?? null;
+      }
+
+      const accessToken = session?.access_token;
+      if (!accessToken) {
+        throw new Error('Session expired. Please sign in again and retry.');
+      }
+
+      const orderRes = await fetch('/api/membership/create-order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      const orderData = (await orderRes.json()) as {
+        error?: string;
+        keyId?: string;
+        orderId?: string;
+        razorpay_order_id?: string;
+        amount?: number;
+        currency?: string;
+        order?: { id?: string; amount?: number; currency?: string };
+      };
+
+      if (!orderRes.ok) {
+        throw new Error(orderData.error || 'Failed to create Razorpay order.');
+      }
+
+      const orderId =
+        orderData.orderId ?? orderData.razorpay_order_id ?? orderData.order?.id;
+      const amount = orderData.amount ?? orderData.order?.amount ?? 10000;
+      const currency = orderData.currency ?? orderData.order?.currency ?? 'INR';
+
+      if (!orderData.keyId || !orderId) {
+        throw new Error('Server did not return a valid Razorpay order.');
+      }
+
+      const razorpay = new window.Razorpay({
+        key: orderData.keyId,
+        amount,
+        currency,
+        name: 'Brahmin Matrimony',
+        description: 'Unlock Contacts Membership (₹100)',
+        order_id: orderId,
+        prefill: {
+          name: profile?.name ?? '',
+          email: profile?.email ?? user?.email ?? '',
+          contact: profile?.phone ?? '',
+        },
+        handler: async (response: RazorpaySuccessResponse) => {
+          try {
+            const verifyRes = await fetch('/api/membership/verify', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify(response),
+            });
+            const verifyData = (await verifyRes.json()) as {
+              verified?: boolean;
+              error?: string;
+            };
+
+            if (!verifyRes.ok || !verifyData.verified) {
+              setError(verifyData.error || 'Payment verification failed.');
+              setUnlocking(false);
+              return;
+            }
+
+            setHasActiveMembership(true);
+            setMessage('Membership activated! Contacts are now unlocked.');
+            await loadData();
+          } catch (verifyErr) {
+            setError(
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : 'Failed to verify payment.'
+            );
+          } finally {
+            setUnlocking(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setUnlocking(false),
+        },
+        theme: { color: '#b45309' },
+      });
+
+      razorpay.open();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to start Razorpay checkout.'
+      );
+      setUnlocking(false);
+    }
+  }
 
   function startEdit() {
     setError(null);
@@ -234,8 +414,21 @@ export default function ProfilePage() {
       setDraft(saved);
       setIsEditing(false);
       setMessage('Profile saved successfully.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save profile.');
+    } catch (err: unknown) {
+      const e = err as {
+        message?: string;
+        details?: string;
+        hint?: string;
+        code?: string;
+      };
+      console.error('Save profile error:', err);
+      const parts = [
+        e?.message,
+        e?.details,
+        e?.hint,
+        e?.code ? `(${e.code})` : '',
+      ].filter(Boolean);
+      setError(parts.length > 0 ? parts.join(' — ') : 'Failed to save profile.');
     } finally {
       setSaving(false);
     }
@@ -265,12 +458,14 @@ export default function ProfilePage() {
               ✓ Membership Active
             </span>
           ) : (
-            <Link
-              href="/matches"
-              className="rounded-md bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800"
+            <button
+              type="button"
+              onClick={handleUnlockContacts}
+              disabled={unlocking}
+              className="rounded-md bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-60"
             >
-              Unlock Contacts (₹100)
-            </Link>
+              {unlocking ? 'Opening Razorpay...' : 'Unlock Contacts (₹100)'}
+            </button>
           )}
 
           {!isEditing && profile && (
@@ -301,48 +496,92 @@ export default function ProfilePage() {
         <div className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Name</dt>
-              <dd className="mt-1 text-sm font-medium text-neutral-900">{profile.name || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Name
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-neutral-900">
+                {profile.name || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Gender</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.gender || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Gender
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.gender || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Age</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.age ?? '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Age
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.age ?? '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">City</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.city || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                City
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.city || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Sub-sect</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.sub_sect || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Sub-sect
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.sub_sect || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Gotra</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.gotra || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Gotra
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.gotra || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Rashi</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.rashi || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Rashi
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.rashi || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Nakshatra</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.nakshatra || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Nakshatra
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.nakshatra || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Profession</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.profession || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Profession
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.profession || '—'}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Phone</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.phone || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Phone
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.phone || '—'}
+              </dd>
             </div>
             <div className="sm:col-span-2">
-              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">Email</dt>
-              <dd className="mt-1 text-sm text-neutral-900">{profile.email || user?.email || '—'}</dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Email
+              </dt>
+              <dd className="mt-1 text-sm text-neutral-900">
+                {profile.email || user?.email || '—'}
+              </dd>
             </div>
           </dl>
         </div>
@@ -353,7 +592,9 @@ export default function ProfilePage() {
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Full Name</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Full Name
+              </label>
               <input
                 type="text"
                 required
@@ -364,7 +605,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Gender</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Gender
+              </label>
               <select
                 value={normalizeGenderUpper(draft.gender) || 'MALE'}
                 onChange={(e) => updateField('gender', e.target.value)}
@@ -376,7 +619,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Age</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Age
+              </label>
               <input
                 type="number"
                 min={18}
@@ -388,7 +633,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">City</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                City
+              </label>
               <input
                 type="text"
                 value={draft.city ?? ''}
@@ -398,7 +645,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Sub-sect</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Sub-sect
+              </label>
               <select
                 value={draft.sub_sect ?? 'MADHWA'}
                 onChange={(e) => updateField('sub_sect', e.target.value)}
@@ -411,7 +660,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Gotra</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Gotra
+              </label>
               <input
                 type="text"
                 value={draft.gotra ?? ''}
@@ -421,7 +672,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Rashi</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Rashi
+              </label>
               <input
                 type="text"
                 value={draft.rashi ?? ''}
@@ -431,7 +684,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Nakshatra</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Nakshatra
+              </label>
               <input
                 type="text"
                 value={draft.nakshatra ?? ''}
@@ -441,7 +696,9 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-700">Profession</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-700">
+                Profession
+              </label>
               <input
                 type="text"
                 value={draft.profession ?? ''}

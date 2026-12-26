@@ -1,27 +1,27 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
-import { PortalHeader } from '@/components/PortalHeader';
+import SiteHeader from '@/components/SiteHeader';
 
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'Brahmin Matrimony • Deterministic Kundali Portal',
+  title: 'Brahmin Matrimony | Deterministic Kundali Portal',
   description:
-    'Community matrimony platform with deterministic Ashtakoota matching and transparent rule audit logs.',
+    'Find compatible Brahmin matrimony matches with deterministic Kundali matching, gotra checks, and privacy-first contact sharing.',
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
+}: {
   children: React.ReactNode;
-}>) {
+}) {
   return (
     <html lang="en">
-      <body className={`${inter.className} bg-stone-50 text-stone-900 antialiased`}>
-        <PortalHeader />
+      <body className={`${inter.className} min-h-screen bg-stone-50 text-stone-900 antialiased`}>
+        <SiteHeader />
         {children}
-      </body>
+             </body>
     </html>
   );
 }
