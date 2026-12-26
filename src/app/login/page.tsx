@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
@@ -33,6 +34,15 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  function switchMode(nextMode: 'login' | 'signup') {
+    setError(null);
+    setMessage(null);
+    setEmail('');
+    setPassword('');
+    clearOnboardingDrafts();
+    setMode(nextMode);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -83,12 +93,15 @@ export default function LoginPage() {
             );
           }
 
+          setEmail('');
+          setPassword('');
           router.replace('/onboarding');
           router.refresh();
         } else {
           setMessage(
             `Account created for ${normalizedEmail}. Check your email to confirm, then sign in.`
           );
+          setEmail('');
           setPassword('');
           setMode('login');
           router.refresh();
@@ -125,7 +138,12 @@ export default function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form
+          key={mode}
+          onSubmit={handleSubmit}
+          autoComplete="off"
+          className="mt-5 space-y-4"
+        >
           <div>
             <label className="mb-1 block text-xs font-medium text-neutral-700">
               Email
@@ -133,7 +151,7 @@ export default function LoginPage() {
             <input
               type="email"
               required
-              autoComplete="email"
+              autoComplete="off"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
@@ -141,9 +159,19 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-700">
-              Password
-            </label>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-medium text-neutral-700">
+                Password
+              </label>
+              {mode === 'login' && (
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-medium text-amber-800 hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              )}
+            </div>
             <input
               type="password"
               required
@@ -174,11 +202,7 @@ export default function LoginPage() {
           {mode === 'login' ? (
             <button
               type="button"
-              onClick={() => {
-                setError(null);
-                setMessage(null);
-                setMode('signup');
-              }}
+              onClick={() => switchMode('signup')}
               className="font-medium text-amber-800 underline"
             >
               Need an account? Sign up
@@ -186,11 +210,7 @@ export default function LoginPage() {
           ) : (
             <button
               type="button"
-              onClick={() => {
-                setError(null);
-                setMessage(null);
-                setMode('login');
-              }}
+              onClick={() => switchMode('login')}
               className="font-medium text-amber-800 underline"
             >
               Already have an account? Sign in
