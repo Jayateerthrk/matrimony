@@ -76,7 +76,7 @@ const BENEFITS = [
 
 export default function OverviewPage() {
   return (
-    <div className="min-h-screen bg-[#FFFDF9] text-slate-900">
+    <div className="flex-1 bg-[#FFFDF9] text-slate-900">
       {/* Hero Section */}
       <section className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-b from-[#EFF6FF] via-[#F8FAFC] to-[#FFFDF9]">
         <div className="mx-auto max-w-6xl px-6 py-16 lg:py-20">
@@ -278,34 +278,6 @@ export default function OverviewPage() {
         </div>
       </section>
 
-      <footer className="border-t border-slate-200 bg-[#0F2942] py-8 text-center text-xs text-slate-300">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6">
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-            <span>Brahmin Matrimony · Governance &amp; Kundali Portal</span>
-            <span className="hidden text-slate-500 sm:inline">•</span>
-            <a
-              href="tel:+919901077522"
-              className="font-medium text-amber-300 hover:underline"
-            >
-              Contact: +91 99010 77522
-            </a>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-5">
-            <Link href="/onboarding" className="hover:text-amber-300">
-              Onboarding
-            </Link>
-            <Link href="/matches" className="hover:text-amber-300">
-              Matches
-            </Link>
-            <Link href="/profile" className="hover:text-amber-300">
-              Profile
-            </Link>
-            <Link href="/forgot-password" className="hover:text-amber-300">
-              Reset Password
-            </Link>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }
