@@ -60,6 +60,20 @@ export async function POST(req: NextRequest) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    let { data: requesterProfile } = await adminClient.from('profiles')
+      .select('moderation_status').eq('owner_id', user.id).maybeSingle();
+    if (!requesterProfile) {
+      const byId = await adminClient.from('profiles')
+        .select('moderation_status').eq('id', user.id).maybeSingle();
+      requesterProfile = byId.data;
+    }
+    if (requesterProfile?.moderation_status === 'suspended') {
+      return NextResponse.json(
+        { error: 'Your profile is inactive. Request activation before unlocking contacts.' },
+        { status: 403 }
+      );
+    }
+
     // 1. Verify active paid membership
     const { data: paidRows, error: paymentError } = await adminClient
       .from('membership_payments')
@@ -89,6 +103,7 @@ export async function POST(req: NextRequest) {
       .from('profiles')
       .select('*')
       .eq('id', profileId)
+      .neq('moderation_status', 'suspended')
       .maybeSingle();
 
     if (byId.error) {
@@ -105,6 +120,7 @@ export async function POST(req: NextRequest) {
         .from('profiles')
         .select('*')
         .eq('owner_id', profileId)
+        .neq('moderation_status', 'suspended')
         .maybeSingle();
 
       if (byOwner.error && byOwner.error.code !== '42703') {

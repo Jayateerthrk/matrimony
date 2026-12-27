@@ -16,6 +16,14 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Admin dashboard setup
+
+1. Run `supabase/migrations/20261227000000_admin_profile_management.sql` and `supabase/migrations/20261227000001_profile_reactivation_requests.sql` in the Supabase SQL Editor.
+2. Add the admin account email to the server-only `ADMIN_EMAILS` setting in `.env.local`. Multiple emails can be comma-separated.
+3. Restart the development server and open `/admin` while signed in with that account.
+
+Admin access is checked by the server. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Deactivated profiles are hidden from match results and contact unlocks. Members can request reactivation from their Profile or Match Workbench; requests appear in the Activation Requests section for admin review. Payment records are read-only in this dashboard; payment status continues to come from Razorpay verification.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

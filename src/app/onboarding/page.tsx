@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import ProfileActivationNotice from '@/components/ProfileActivationNotice';
 import {
   deleteProfilePhoto,
   fetchProfilePhotos,
@@ -38,6 +39,7 @@ interface ProfileRow {
   email?: string | null;
   phone?: string | null;
   has_active_membership?: boolean | null;
+  moderation_status?: 'active' | 'suspended' | null;
   photo_url?: string | null;
   avatar_url?: string | null;
   profile_photo_url?: string | null;
@@ -1044,7 +1046,7 @@ export default function ProfilePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {!hasActiveMembership && (
+                {!hasActiveMembership && profile?.moderation_status !== 'suspended' && (
                   <button
                     type="button"
                     onClick={handleUnlockContacts}
@@ -1103,6 +1105,8 @@ export default function ProfilePage() {
             )}
           </div>
         </section>
+
+        {profile?.moderation_status === 'suspended' && <ProfileActivationNotice />}
 
         {!isEditing && profile ? (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

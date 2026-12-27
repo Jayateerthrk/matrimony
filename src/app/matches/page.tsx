@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
+import ProfileActivationNotice from '@/components/ProfileActivationNotice';
 
 interface ProfileRow {
   id: string;
@@ -26,6 +27,7 @@ interface ProfileRow {
   email?: string | null;
   phone?: string | null;
   has_active_membership?: boolean | null;
+  moderation_status?: 'active' | 'suspended' | null;
 }
 
 interface ProfilePhotoRow {
@@ -146,6 +148,11 @@ function MatchesContent() {
       }
 
       setMyProfile(foundMine);
+      if (foundMine?.moderation_status === 'suspended') {
+        setAllProfiles([]);
+        setPhotosByProfile({});
+        return;
+      }
 
       // 2. Check active membership from both membership_payments and profiles flag
       const { data: payments } = await supabase
@@ -164,6 +171,7 @@ function MatchesContent() {
       const { data: profilesData, error: profilesError } = await supabase
         .from('profiles')
         .select('*')
+        .neq('moderation_status', 'suspended')
         .order('created_at', { ascending: false });
 
       if (profilesError) throw profilesError;
@@ -285,7 +293,7 @@ function MatchesContent() {
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-3">
+            {myProfile?.moderation_status !== 'suspended' && <div className="flex shrink-0 items-center gap-3">
             {hasActiveMembership ? (
               <span className="rounded-full border border-emerald-200/40 bg-emerald-400/15 px-3.5 py-2 text-xs font-semibold text-emerald-50">
                 ✓ Membership Active
@@ -298,7 +306,7 @@ function MatchesContent() {
                 Unlock Photos &amp; Contacts (₹100)
               </Link>
             )}
-            </div>
+            </div>}
           </div>
         </section>
 
@@ -308,6 +316,9 @@ function MatchesContent() {
           </div>
         )}
 
+        {myProfile?.moderation_status === 'suspended' ? (
+          <ProfileActivationNotice />
+        ) : <>
         {!myGender && (
           <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm">
             Complete your gender on{' '}
@@ -489,6 +500,7 @@ function MatchesContent() {
             })}
           </div>
         )}
+        </>}
       </div>
     </main>
   );

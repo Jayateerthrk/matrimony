@@ -1,4 +1,5 @@
-import { MatchRuleConfig, ProfileAstroData } from '@/lib/kundali/types';
+import { DEFAULT_MATCH_RULES } from '@/lib/kundali/default-rules';
+import { ProfileAstroData } from '@/lib/kundali/types';
 
 export interface MockMatrimonyProfile {
   id: string;
@@ -11,16 +12,7 @@ export interface MockMatrimonyProfile {
   astro: ProfileAstroData;
 }
 
-export const DEFAULT_MATCH_RULES: MatchRuleConfig = {
-  excludeSameGotra: true,
-  allowedSubSects: [],
-  minGunaScore: 18,
-  rejectNadiDosha: true,
-  allowNadiExceptions: true,
-  rejectBhakootDosha: true,
-  allowBhakootExceptions: true,
-  manglikPreference: 'COMPATIBLE_ONLY',
-};
+export { DEFAULT_MATCH_RULES };
 
 export const MOCK_PROFILES: MockMatrimonyProfile[] = [
   {

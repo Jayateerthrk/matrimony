@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import ProfileActivationNotice from '@/components/ProfileActivationNotice';
 import {
   deleteProfilePhoto,
   fetchProfilePhotos,
@@ -38,6 +39,7 @@ interface ProfileRow {
   email?: string | null;
   phone?: string | null;
   has_active_membership?: boolean | null;
+  moderation_status?: 'active' | 'suspended' | null;
   photo_url?: string | null;
   avatar_url?: string | null;
   profile_photo_url?: string | null;
@@ -978,7 +980,7 @@ export default function ProfilePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {!hasActiveMembership && (
+                {!hasActiveMembership && profile?.moderation_status !== 'suspended' && (
                   <button
                     type="button"
                     onClick={handleUnlockContacts}
@@ -1038,7 +1040,7 @@ export default function ProfilePage() {
                 <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
                   {profilePhotos.map((photo) => (
                     <div key={photo.id} className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                      <img src={photo.url} alt={`${profile.name || 'Profile'}${photo.is_primary ? ' primary' : ''} photo`} className="aspect-square w-full object-cover" />
+                      <img src={photo.url} alt={`${profile?.name || 'Profile'}${photo.is_primary ? ' primary' : ''} photo`} className="aspect-square w-full object-cover" />
                       {photo.is_primary && <span className="absolute bottom-2 left-2 rounded-full bg-white/95 px-2 py-1 text-[10px] font-semibold text-[#1E3A5F] shadow-sm">Primary</span>}
                     </div>
                   ))}
@@ -1047,6 +1049,8 @@ export default function ProfilePage() {
             )}
           </div>
         </section>
+
+        {profile?.moderation_status === 'suspended' && <ProfileActivationNotice />}
 
         {isEditing ? (
           <form

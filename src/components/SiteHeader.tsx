@@ -26,16 +26,33 @@ export default function SiteHeader() {
   const supabase = useMemo(() => createClient(), []);
 
   const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
 
-    supabase.auth.getUser().then(({ data }) => {
-      if (active) {
-        setUser(data.user ?? null);
+    async function syncAdminAccess(accessToken: string | undefined) {
+      if (!accessToken) {
+        if (active) setIsAdmin(false);
+        return;
       }
+      try {
+        const response = await fetch('/api/admin', {
+          method: 'HEAD',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store',
+        });
+        if (active) setIsAdmin(response.ok);
+      } catch {
+        if (active) setIsAdmin(false);
+      }
+    }
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setUser(data.session?.user ?? null);
+      void syncAdminAccess(data.session?.access_token);
     });
 
     const {
@@ -44,6 +61,7 @@ export default function SiteHeader() {
       if (active) {
         setUser(session?.user ?? null);
       }
+      void syncAdminAccess(session?.access_token);
     });
 
     return () => {
@@ -89,6 +107,10 @@ export default function SiteHeader() {
     return false;
   }
 
+  const visibleNavItems = isAdmin
+    ? [...NAV_ITEMS, { href: '/admin', label: 'Admin', matchPrefix: '/admin' }]
+    : NAV_ITEMS;
+
   return (
     <header className="sticky top-0 z-40 border-b border-stone-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -107,7 +129,7 @@ export default function SiteHeader() {
           aria-label="Primary navigation"
           className="hidden items-center gap-1 md:flex"
         >
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const active = isNavActive(item);
             return (
               <Link
@@ -173,7 +195,7 @@ export default function SiteHeader() {
             aria-label="Mobile navigation"
             className="flex flex-col gap-1"
           >
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active = isNavActive(item);
               return (
                 <Link

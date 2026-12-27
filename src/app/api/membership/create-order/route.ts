@@ -60,6 +60,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (serviceRoleKey) {
+      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      let { data: profile } = await adminClient.from('profiles')
+        .select('moderation_status').eq('owner_id', user.id).maybeSingle();
+      if (!profile) {
+        const byId = await adminClient.from('profiles')
+          .select('moderation_status').eq('id', user.id).maybeSingle();
+        profile = byId.data;
+      }
+      if (profile?.moderation_status === 'suspended') {
+        return NextResponse.json(
+          { error: 'Your profile is inactive. Request activation before purchasing membership.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const razorpay = new Razorpay({
       key_id: razorpayKeyId,
       key_secret: razorpayKeySecret,
