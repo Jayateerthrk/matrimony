@@ -311,15 +311,14 @@ export async function fetchProfilePhotos(
   profileId: string
 ): Promise<ProfilePhotoRecord[]> {
   const supabase = createSupabaseBrowserClient();
-  const { data, error } = await supabase
-    .from('profile_photos')
-    .select('id, profile_id, storage_path, url, is_primary')
-    .eq('profile_id', profileId)
-    .order('is_primary', { ascending: false })
-    .order('created_at', { ascending: true });
-
-  if (error) throw error;
-  return (data ?? []) as ProfilePhotoRecord[];
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error('Please sign in to view profile photos.');
+  const response = await fetch(`/profile/photo?profileId=${encodeURIComponent(profileId)}`, {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Failed to load profile photos.');
+  return result as ProfilePhotoRecord[];
 }
 
 export async function uploadProfilePhoto(
@@ -371,15 +370,18 @@ export async function deleteProfilePhoto(
   photo: ProfilePhotoRecord
 ): Promise<void> {
   const supabase = createSupabaseBrowserClient();
-
-  await supabase.storage.from(PHOTO_BUCKET).remove([photo.storage_path]);
-
-  const { error } = await supabase
-    .from('profile_photos')
-    .delete()
-    .eq('id', photo.id);
-
-  if (error) throw error;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error('Please sign in to delete profile photos.');
+  const response = await fetch('/profile/photo', {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ photoId: photo.id }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Failed to delete profile photo.');
 }
 
 export async function setPrimaryProfilePhoto(
@@ -387,18 +389,16 @@ export async function setPrimaryProfilePhoto(
   photoId: string
 ): Promise<void> {
   const supabase = createSupabaseBrowserClient();
-
-  // Clear existing primary
-  await supabase
-    .from('profile_photos')
-    .update({ is_primary: false })
-    .eq('profile_id', profileId);
-
-  // Set new primary
-  const { error } = await supabase
-    .from('profile_photos')
-    .update({ is_primary: true })
-    .eq('id', photoId);
-
-  if (error) throw error;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error('Please sign in to update profile photos.');
+  const response = await fetch('/profile/photo', {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ profileId, photoId }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Failed to set primary photo.');
 }

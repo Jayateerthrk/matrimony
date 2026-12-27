@@ -734,10 +734,6 @@ export default function ProfilePage() {
       const primary = updated.find((photo) => photo.id === photoId);
       if (primary) {
         setPhotoSrc(primary.url);
-        await supabase
-          .from('profiles')
-          .update({ photo_url: primary.url })
-          .eq('id', profile.id);
       }
     } catch (photoError) {
       setError(photoError instanceof Error ? photoError.message : 'Failed to set primary photo.');
@@ -749,16 +745,16 @@ export default function ProfilePage() {
     setError(null);
     try {
       await deleteProfilePhoto(photo);
-      const updated = await fetchProfilePhotos(profile.id);
+      let updated = await fetchProfilePhotos(profile.id);
+      if (!updated.some((item) => item.is_primary) && updated[0]) {
+        await setPrimaryProfilePhoto(profile.id, updated[0].id);
+        updated = await fetchProfilePhotos(profile.id);
+      }
       setProfilePhotos(updated);
       const primary = updated.find((item) => item.is_primary) ?? updated[0];
       const primaryUrl = primary?.url ?? '';
       setPhotoSrc(primaryUrl || null);
       setDraft((prev) => ({ ...prev, photo_url: primaryUrl }));
-      await supabase
-        .from('profiles')
-        .update({ photo_url: primaryUrl || null })
-        .eq('id', profile.id);
     } catch (photoError) {
       setError(photoError instanceof Error ? photoError.message : 'Failed to delete photo.');
     }
@@ -1032,6 +1028,20 @@ export default function ProfilePage() {
                       style={{ width: `${completeness}%` }}
                     />
                   </div>
+                </div>
+              </div>
+            )}
+
+            {!isEditing && profilePhotos.length > 0 && (
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600">Profile Photos</h2>
+                <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                  {profilePhotos.map((photo) => (
+                    <div key={photo.id} className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                      <img src={photo.url} alt={`${profile.name || 'Profile'}${photo.is_primary ? ' primary' : ''} photo`} className="aspect-square w-full object-cover" />
+                      {photo.is_primary && <span className="absolute bottom-2 left-2 rounded-full bg-white/95 px-2 py-1 text-[10px] font-semibold text-[#1E3A5F] shadow-sm">Primary</span>}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

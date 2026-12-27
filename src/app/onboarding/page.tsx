@@ -5,6 +5,12 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import {
+  deleteProfilePhoto,
+  fetchProfilePhotos,
+  setPrimaryProfilePhoto,
+  type ProfilePhotoRecord,
+} from '@/lib/supabase/profiles';
 import { GOTRA_VALUES } from '@/lib/kundali/gotras';
 import { RASHI_ORDER, NAKSHATRA_ORDER } from '@/lib/kundali/tables';
 import { computeSiderealMoonChart } from '@/lib/kundali/ephemeris';
@@ -60,6 +66,7 @@ declare global {
 }
 
 const PHOTO_BUCKET = 'profile-photos';
+const MAX_PROFILE_PHOTOS = 5;
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -233,6 +240,8 @@ export default function ProfilePage() {
   const [photoSrc, setPhotoSrc] = useState<string | null>(null);
   const [photoFailed, setPhotoFailed] = useState(false);
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
+  const [pendingPhotos, setPendingPhotos] = useState<File[]>([]);
+  const [profilePhotos, setProfilePhotos] = useState<ProfilePhotoRecord[]>([]);
   const [draft, setDraft] = useState<Partial<ProfileRow>>(EMPTY_DRAFT);
   const [hasActiveMembership, setHasActiveMembership] = useState(false);
 
@@ -384,11 +393,13 @@ export default function ProfilePage() {
         setProfile(normalized);
         setDraft(normalized);
         setPhotoSrc(await resolvePhotoUrl(rawPhoto));
+        setProfilePhotos(await fetchProfilePhotos(normalized.id));
         setIsEditing(forceEdit);
       } else {
         setProfile(null);
         setDraft({ ...EMPTY_DRAFT, email: currentUser.email ?? '' });
         setPhotoSrc(null);
+        setProfilePhotos([]);
         setIsEditing(true);
       }
     } catch (err: unknown) {
@@ -423,18 +434,32 @@ export default function ProfilePage() {
   }, [loadData]);
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !user) return;
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length || !user) return;
 
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setError('Only JPEG, PNG, or WebP images are allowed.');
+    const existingCount = profile ? profilePhotos.length : pendingPhotos.length;
+    const remaining = MAX_PROFILE_PHOTOS - existingCount;
+    if (remaining <= 0) {
+      setError('A profile can have up to 5 photos.');
       e.target.value = '';
       return;
     }
-    if (file.size > MAX_PHOTO_BYTES) {
-      setError('Image must be 5 MB or smaller.');
-      e.target.value = '';
-      return;
+    const selected = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setMessage(`Only the first ${remaining} new photo(s) can be added (maximum 5).`);
+    }
+
+    for (const file of selected) {
+      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+        setError('Only JPEG, PNG, or WebP images are allowed.');
+        e.target.value = '';
+        return;
+      }
+      if (file.size > MAX_PHOTO_BYTES) {
+        setError('Each image must be 5 MB or smaller.');
+        e.target.value = '';
+        return;
+      }
     }
 
     setUploadingPhoto(true);
@@ -444,11 +469,13 @@ export default function ProfilePage() {
 
     try {
       if (!profile) {
-        const previewUrl = URL.createObjectURL(file);
-        setPendingPhoto(file);
+        const combined = [...pendingPhotos, ...selected];
+        setPendingPhotos(combined);
+        setPendingPhoto(combined[0] ?? null);
+        const previewUrl = URL.createObjectURL(combined[0]);
         setDraft((prev) => ({ ...prev, photo_url: previewUrl }));
         setPhotoSrc(previewUrl);
-        setMessage('Photo selected. It will upload when you save your profile.');
+        setMessage('Photos selected. They will upload when you save your profile.');
         return;
       }
 
@@ -459,26 +486,33 @@ export default function ProfilePage() {
         throw new Error('Session expired. Please sign in again and retry.');
       }
 
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('profileId', profile.id);
-      formData.append('isPrimary', 'true');
+      let hasPrimary = profilePhotos.some((photo) => photo.is_primary);
+      const uploaded: ProfilePhotoRecord[] = [];
+      for (const file of selected) {
+        const formData = new FormData();
+        formData.set('file', file);
+        formData.set('profileId', profile.id);
+        formData.set('isPrimary', String(!hasPrimary));
 
-      const res = await fetch('/profile/photo', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        body: formData,
-      });
-
-      const data = await readJsonResponse<{ url?: string; error?: string }>(res);
-      if (!res.ok || !data.url) {
-        throw new Error(data.error || 'Failed to upload profile photo.');
+        const res = await fetch('/profile/photo', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          body: formData,
+        });
+        const data = await readJsonResponse<ProfilePhotoRecord & { error?: string }>(res);
+        if (!res.ok || !data.url) {
+          throw new Error(data.error || 'Failed to upload profile photo.');
+        }
+        uploaded.push(data);
+        if (data.is_primary) {
+          setDraft((prev) => ({ ...prev, photo_url: data.url }));
+          setProfile((prev) => (prev ? { ...prev, photo_url: data.url } : prev));
+          setPhotoSrc(data.url);
+        }
+        hasPrimary = true;
       }
-
-      setDraft((prev) => ({ ...prev, photo_url: data.url }));
-      setProfile((prev) => (prev ? { ...prev, photo_url: data.url } : prev));
-      setPhotoSrc(data.url);
-      setMessage('Profile photo uploaded successfully.');
+      setProfilePhotos((prev) => [...prev, ...uploaded]);
+      setMessage('Profile photos uploaded successfully.');
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to upload profile photo.'
@@ -486,6 +520,45 @@ export default function ProfilePage() {
     } finally {
       setUploadingPhoto(false);
       e.target.value = '';
+    }
+  }
+
+  async function handleSetPrimary(photoId: string) {
+    if (!profile) return;
+    setError(null);
+    try {
+      await setPrimaryProfilePhoto(profile.id, photoId);
+      const updated = await fetchProfilePhotos(profile.id);
+      setProfilePhotos(updated);
+      const primary = updated.find((photo) => photo.id === photoId);
+      if (primary) {
+        setPhotoSrc(primary.url);
+        setDraft((prev) => ({ ...prev, photo_url: primary.url }));
+        setProfile((prev) => (prev ? { ...prev, photo_url: primary.url } : prev));
+      }
+    } catch (photoError) {
+      setError(photoError instanceof Error ? photoError.message : 'Failed to set primary photo.');
+    }
+  }
+
+  async function handleDeletePhoto(photo: ProfilePhotoRecord) {
+    if (!profile) return;
+    setError(null);
+    try {
+      await deleteProfilePhoto(photo);
+      let updated = await fetchProfilePhotos(profile.id);
+      if (!updated.some((item) => item.is_primary) && updated[0]) {
+        await setPrimaryProfilePhoto(profile.id, updated[0].id);
+        updated = await fetchProfilePhotos(profile.id);
+      }
+      setProfilePhotos(updated);
+      const primary = updated.find((item) => item.is_primary) ?? updated[0];
+      const primaryUrl = primary?.url ?? '';
+      setPhotoSrc(primaryUrl || null);
+      setDraft((prev) => ({ ...prev, photo_url: primaryUrl }));
+      setProfile((prev) => (prev ? { ...prev, photo_url: primaryUrl || null } : prev));
+    } catch (photoError) {
+      setError(photoError instanceof Error ? photoError.message : 'Failed to delete photo.');
     }
   }
 
@@ -801,27 +874,31 @@ export default function ProfilePage() {
       if (saveError) throw saveError;
 
       let savedPhoto = getRawPhotoValue(data as ProfileRow) || cleanedPhoto;
-      if (pendingPhoto) {
+      if (pendingPhotos.length > 0) {
         const { data: sessionData } = await supabase.auth.getSession();
         const accessToken = sessionData.session?.access_token;
         if (!accessToken) {
           throw new Error('Profile saved, but the photo upload needs you to sign in again.');
         }
 
-        const photoForm = new FormData();
-        photoForm.set('file', pendingPhoto);
-        photoForm.set('profileId', (data as ProfileRow).id);
-        photoForm.set('isPrimary', 'true');
-        const photoResponse = await fetch('/profile/photo', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${accessToken}` },
-          body: photoForm,
-        });
-        const photoResult = await readJsonResponse<{ url?: string; error?: string }>(photoResponse);
-        if (!photoResponse.ok || !photoResult.url) {
-          throw new Error(photoResult.error || 'Profile saved, but photo upload failed. Please retry the upload.');
+        for (const [index, file] of pendingPhotos.entries()) {
+          const photoForm = new FormData();
+          photoForm.set('file', file);
+          photoForm.set('profileId', (data as ProfileRow).id);
+          photoForm.set('isPrimary', String(index === 0));
+          const photoResponse = await fetch('/profile/photo', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: photoForm,
+          });
+          const photoResult = await readJsonResponse<{ url?: string; error?: string }>(photoResponse);
+          if (!photoResponse.ok || !photoResult.url) {
+            throw new Error(photoResult.error || 'Profile saved, but photo upload failed. Please retry the upload.');
+          }
+          if (index === 0) savedPhoto = photoResult.url;
         }
-        savedPhoto = photoResult.url;
+        setProfilePhotos(await fetchProfilePhotos((data as ProfileRow).id));
+        setPendingPhotos([]);
         setPendingPhoto(null);
       }
 
@@ -1007,6 +1084,20 @@ export default function ProfilePage() {
                       style={{ width: `${completeness}%` }}
                     />
                   </div>
+                </div>
+              </div>
+            )}
+
+            {!isEditing && profilePhotos.length > 0 && (
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600">Profile Photos</h2>
+                <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                  {profilePhotos.map((photo) => (
+                    <div key={photo.id} className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                      <img src={photo.url} alt={`${profile?.name || 'Profile'}${photo.is_primary ? ' primary' : ''} photo`} className="aspect-square w-full object-cover" />
+                      {photo.is_primary && <span className="absolute bottom-2 left-2 rounded-full bg-white/95 px-2 py-1 text-[10px] font-semibold text-[#1E3A5F] shadow-sm">Primary</span>}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -1338,30 +1429,51 @@ export default function ProfilePage() {
               />
 
               <div className="space-y-3 sm:col-span-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                  Profile Photo
-                </label>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">Profile Photos</label>
+                    <p className="mt-1 text-xs text-slate-500">Maximum 5 photos · JPEG, PNG, or WebP · 5 MB each</p>
+                  </div>
                   <label className="inline-flex cursor-pointer items-center rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E3A5F]">
-                    <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handlePhotoUpload}
-                      disabled={uploadingPhoto || saving}
-                      className="hidden"
-                    />
+                    <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photos'}</span>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handlePhotoUpload} disabled={uploadingPhoto || saving || (profile ? profilePhotos.length >= MAX_PROFILE_PHOTOS : pendingPhotos.length >= MAX_PROFILE_PHOTOS)} className="hidden" />
                   </label>
-                  <span className="text-xs text-slate-500">
-                    JPEG, PNG, or WebP · Max 5 MB
-                  </span>
                 </div>
-                <FieldInput
-                  label="Photo URL or Storage Path"
-                  placeholder="https://... or user-id/primary.jpg"
-                  value={draft.photo_url ?? ''}
-                  onChange={(v) => updateField('photo_url', v)}
-                />
+                {profilePhotos.length > 0 && (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    {profilePhotos.map((photo) => (
+                      <div key={photo.id} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                        <img src={photo.url} alt="Profile photo" className="aspect-square w-full object-cover" />
+                        <div className="flex gap-1 p-2">
+                          <button type="button" onClick={() => handleSetPrimary(photo.id)} className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-[#1E3A5F]">{photo.is_primary ? 'Primary' : 'Set primary'}</button>
+                          <button type="button" onClick={() => handleDeletePhoto(photo)} className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-700">Delete</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!profile && pendingPhotos.length > 0 && (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    {pendingPhotos.map((file, index) => (
+                      <div key={`${file.name}-${index}`} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                        <img src={URL.createObjectURL(file)} alt="Selected profile photo" className="aspect-square w-full object-cover" />
+                        <div className="flex items-center justify-between p-2 text-[11px] font-semibold text-[#1E3A5F]">
+                          <span>{index === 0 ? 'Primary' : 'Photo'}</span>
+                          <button type="button" onClick={() => {
+                            const next = pendingPhotos.filter((_, itemIndex) => itemIndex !== index);
+                            setPendingPhotos(next);
+                            setPendingPhoto(next[0] ?? null);
+                            if (index === 0) {
+                              const url = next[0] ? URL.createObjectURL(next[0]) : '';
+                              setPhotoSrc(url || null);
+                              setDraft((prev) => ({ ...prev, photo_url: url }));
+                            }
+                          }} className="text-red-700">Remove</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
