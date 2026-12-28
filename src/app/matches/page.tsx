@@ -6,6 +6,7 @@ import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import ProfileActivationNotice from '@/components/ProfileActivationNotice';
+import { formatMembershipPlan } from '@/lib/membership/plan';
 
 interface ProfileRow {
   id: string;
@@ -55,6 +56,7 @@ function MatchesContent() {
   const [allProfiles, setAllProfiles] = useState<ProfileRow[]>([]);
   const [photosByProfile, setPhotosByProfile] = useState<Record<string, string>>({});
   const [hasActiveMembership, setHasActiveMembership] = useState(false);
+  const [membershipExpiresAt, setMembershipExpiresAt] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -154,18 +156,18 @@ function MatchesContent() {
         return;
       }
 
-      // 2. Check active membership from both membership_payments and profiles flag
+      // 2. Check the paid membership's stored expiry date.
       const { data: payments } = await supabase
         .from('membership_payments')
-        .select('id, status')
+        .select('id, status, expires_at')
         .eq('user_id', currentUser.id)
         .in('status', ['paid', 'captured', 'completed'])
+        .order('expires_at', { ascending: false })
         .limit(1);
 
-      const active =
-        Boolean(payments && payments.length > 0) ||
-        Boolean(foundMine?.has_active_membership);
-      setHasActiveMembership(active);
+      const expiry = payments?.[0]?.expires_at ?? null;
+      setMembershipExpiresAt(expiry);
+      setHasActiveMembership(Boolean(expiry && new Date(expiry).getTime() > Date.now()));
 
       // 3. Load all profiles
       const { data: profilesData, error: profilesError } = await supabase
@@ -296,14 +298,14 @@ function MatchesContent() {
             {myProfile?.moderation_status !== 'suspended' && <div className="flex shrink-0 items-center gap-3">
             {hasActiveMembership ? (
               <span className="rounded-full border border-emerald-200/40 bg-emerald-400/15 px-3.5 py-2 text-xs font-semibold text-emerald-50">
-                ✓ Membership Active
+                ✓ Membership active{membershipExpiresAt ? ` until ${new Date(membershipExpiresAt).toLocaleDateString()}` : ''}
               </span>
             ) : (
               <Link
                 href="/profile"
                 className="rounded-xl bg-[#D97706] px-4 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-[#B45309] sm:text-sm"
               >
-                Unlock Photos &amp; Contacts (₹100)
+                {membershipExpiresAt ? 'Renew membership' : 'Unlock Photos & Contacts'} ({formatMembershipPlan()})
               </Link>
             )}
             </div>}
@@ -490,7 +492,7 @@ function MatchesContent() {
                         </div>
                       ) : (
                         <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
-                          🔒 Contact details hidden — unlock with ₹100 membership.
+                          🔒 Contact details hidden — membership is {formatMembershipPlan()}.
                         </p>
                       )}
                     </div>

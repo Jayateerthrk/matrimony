@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import { formatMembershipPlan, MEMBERSHIP_PLAN } from '@/lib/membership/plan';
 
 interface ProfileRow {
   id: string;
@@ -314,7 +315,7 @@ export default function ProfilePage() {
 
       const orderId =
         orderData.orderId ?? orderData.razorpay_order_id ?? orderData.order?.id;
-      const amount = orderData.amount ?? orderData.order?.amount ?? 10000;
+      const amount = orderData.amount ?? orderData.order?.amount ?? MEMBERSHIP_PLAN.amountPaise;
       const currency = orderData.currency ?? orderData.order?.currency ?? 'INR';
 
       if (!orderData.keyId || !orderId) {
@@ -326,7 +327,7 @@ export default function ProfilePage() {
         amount,
         currency,
         name: 'Brahmin Matrimony',
-        description: 'Unlock Contacts Membership (₹100)',
+        description: `Membership (${formatMembershipPlan()})`,
         order_id: orderId,
         prefill: {
           name: profile?.name ?? '',
@@ -570,7 +571,7 @@ export default function ProfilePage() {
                     disabled={unlocking}
                     className="rounded-xl bg-[#D97706] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#B45309] disabled:opacity-60 sm:text-sm"
                   >
-                    {unlocking ? 'Opening Razorpay...' : 'Unlock Contacts (₹100)'}
+                    {unlocking ? 'Opening Razorpay...' : `Membership (${formatMembershipPlan()})`}
                   </button>
                 )}
 
@@ -607,7 +608,7 @@ export default function ProfilePage() {
                 </div>
                 {!hasActiveMembership && (
                   <p className="text-xs text-slate-500">
-                    One-time ₹100 Razorpay unlock · Support:{' '}
+                    Membership {formatMembershipPlan()} · Support:{' '}
                     <a
                       href="tel:+919901077522"
                       className="font-medium text-[#1E3A5F] hover:underline"

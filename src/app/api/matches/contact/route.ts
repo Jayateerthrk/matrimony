@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { formatMembershipPlan } from '@/lib/membership/plan';
 
 function getBearerToken(req: NextRequest): string | null {
   const header = req.headers.get('authorization');
@@ -79,7 +80,8 @@ export async function POST(req: NextRequest) {
       .from('membership_payments')
       .select('id')
       .eq('user_id', user.id)
-      .eq('status', 'paid')
+      .in('status', ['paid', 'captured', 'completed'])
+      .gt('expires_at', new Date().toISOString())
       .limit(1);
 
     if (paymentError) {
@@ -91,7 +93,7 @@ export async function POST(req: NextRequest) {
 
     if (!paidRows || paidRows.length === 0) {
       return NextResponse.json(
-        { code: 'PAYMENT_REQUIRED', error: '₹100 membership required.' },
+        { code: 'PAYMENT_REQUIRED', error: `${formatMembershipPlan()} membership required.` },
         { status: 403 }
       );
     }

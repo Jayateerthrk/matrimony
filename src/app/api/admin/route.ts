@@ -118,7 +118,7 @@ export async function GET(req: NextRequest) {
     const [profilesResult, paymentsResult, usersResult, requestsResult] = await Promise.all([
       context.admin.from('profiles').select('*').order('created_at', { ascending: false }).limit(500),
       context.admin.from('membership_payments')
-        .select('id, user_id, razorpay_order_id, razorpay_payment_id, amount, currency, status, paid_at, created_at')
+        .select('id, user_id, razorpay_order_id, razorpay_payment_id, amount, currency, status, paid_at, duration_months, expires_at, created_at')
         .order('created_at', { ascending: false }).limit(500),
       context.admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       context.admin.from('profile_activation_requests')
@@ -131,18 +131,60 @@ export async function GET(req: NextRequest) {
     if (usersResult.error) return NextResponse.json({ error: usersResult.error.message }, { status: 500 });
     if (requestsResult.error) return NextResponse.json({ error: requestsResult.error.message }, { status: 500 });
 
-    const emailsById = new Map(usersResult.data.users.map((item) => [item.id, item.email ?? null]));
+    const authUsers = [...usersResult.data.users];
+    for (let page = 2; usersResult.data.users.length === 1000; page += 1) {
+      const { data, error } = await context.admin.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      authUsers.push(...data.users);
+      if (data.users.length < 1000) break;
+    }
+    const usersById = new Map(authUsers.map((item) => [item.id, item]));
+    const emailsById = new Map(authUsers.map((item) => [item.id, item.email ?? null]));
     const profiles = (profilesResult.data ?? []).map((profile) => ({
       ...profile,
       email: profile.email ?? emailsById.get(profile.owner_id ?? profile.id) ?? null,
+      last_login_at: usersById.get(profile.owner_id ?? profile.id)?.last_sign_in_at ?? null,
       moderation_status: profile.moderation_status ?? 'active',
     }));
     const payments = (paymentsResult.data ?? []).map((payment) => ({
       ...payment,
       email: emailsById.get(payment.user_id) ?? profiles.find((profile) => profile.owner_id === payment.user_id)?.email ?? null,
     }));
+    const membershipVerifiedStatuses = new Set(['paid', 'captured', 'completed']);
+    const now = Date.now();
+    const profilesWithMembership = profiles.map((profile) => {
+      const accountIds = new Set([profile.owner_id, profile.id].filter(Boolean));
+      const linkedPayments = payments.filter((payment) => accountIds.has(payment.user_id));
+      const verifiedPayments = linkedPayments.filter((payment) => membershipVerifiedStatuses.has(String(payment.status).toLowerCase()));
+      const activePayment = verifiedPayments.find((payment) => payment.expires_at && new Date(payment.expires_at).getTime() > now);
+      const latestVerifiedPayment = verifiedPayments[0];
+      const latestPendingPayment = linkedPayments.find((payment) => String(payment.status).toLowerCase() === 'created');
+      const pendingIsNewer = latestPendingPayment && (!latestVerifiedPayment ||
+        new Date(latestPendingPayment.created_at ?? 0).getTime() > new Date(latestVerifiedPayment.paid_at ?? latestVerifiedPayment.created_at ?? 0).getTime());
+
+      if (activePayment) {
+        return {
+          ...profile,
+          membership_status: 'paid',
+          membership_amount: activePayment.amount,
+          membership_expires_at: activePayment.expires_at,
+        };
+      }
+      if (pendingIsNewer) {
+        return { ...profile, membership_status: 'pending', membership_amount: null, membership_expires_at: null };
+      }
+      if (latestVerifiedPayment) {
+        return {
+          ...profile,
+          membership_status: 'expired',
+          membership_amount: latestVerifiedPayment.amount,
+          membership_expires_at: latestVerifiedPayment.expires_at,
+        };
+      }
+      return { ...profile, membership_status: 'unpaid', membership_amount: null, membership_expires_at: null };
+    });
     const requests = (requestsResult.data ?? []).map((request) => {
-      const profile = profiles.find((item) => item.id === request.profile_id);
+      const profile = profilesWithMembership.find((item) => item.id === request.profile_id);
       return {
         ...request,
         email: emailsById.get(request.user_id) ?? profile?.email ?? null,
@@ -150,7 +192,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({ profiles, payments, requests, matchStats: getMatchStats(profiles) });
+    return NextResponse.json({ profiles: profilesWithMembership, payments, requests, matchStats: getMatchStats(profilesWithMembership) });
   } catch (error) {
     console.error('[api/admin] load failed:', error);
     return NextResponse.json({ error: 'Could not load admin data.' }, { status: 500 });

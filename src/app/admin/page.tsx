@@ -13,8 +13,12 @@ interface AdminProfile {
   city?: string | null;
   sub_sect?: string | null;
   created_at?: string | null;
+  last_login_at?: string | null;
   moderation_status?: 'active' | 'suspended' | null;
   has_active_membership?: boolean | null;
+  membership_status?: 'paid' | 'expired' | 'pending' | 'unpaid';
+  membership_amount?: number | null;
+  membership_expires_at?: string | null;
 }
 
 interface AdminPayment {
@@ -27,6 +31,8 @@ interface AdminPayment {
   razorpay_order_id?: string | null;
   razorpay_payment_id?: string | null;
   paid_at?: string | null;
+  duration_months?: number | null;
+  expires_at?: string | null;
   created_at?: string | null;
 }
 
@@ -227,7 +233,7 @@ export default function AdminPage() {
             <p className="mt-2 font-serif text-2xl font-semibold text-[#0F2942]">{loading ? '…' : inactiveCount}</p>
           </section>
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Paid · {paidCount} payments</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Successful payments · lifetime ({paidCount})</p>
             <p className="mt-2 font-serif text-2xl font-semibold text-[#0F2942]">{loading ? '…' : formatMoney(paidTotal)}</p>
           </section>
         </div>
@@ -285,8 +291,8 @@ export default function AdminPage() {
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[850px] text-left text-sm">
-                    <thead className="text-xs uppercase tracking-wider text-slate-500"><tr><th className="pb-3 pr-4">Profile</th><th className="pb-3 pr-4">Gender</th><th className="pb-3 pr-4">Contact</th><th className="pb-3 pr-4">Community</th><th className="pb-3 pr-4">Joined</th><th className="pb-3 pr-4">Status</th><th className="pb-3">Action</th></tr></thead>
+                  <table className="w-full min-w-[1100px] text-left text-sm">
+                    <thead className="text-xs uppercase tracking-wider text-slate-500"><tr><th className="pb-3 pr-4">Profile</th><th className="pb-3 pr-4">Gender</th><th className="pb-3 pr-4">Contact</th><th className="pb-3 pr-4">Community</th><th className="pb-3 pr-4">Joined</th><th className="pb-3 pr-4">Last login</th><th className="pb-3 pr-4">Membership</th><th className="pb-3 pr-4">Profile status</th><th className="pb-3">Action</th></tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredProfiles.map((profile) => (
                         <tr key={profile.id}>
@@ -295,6 +301,8 @@ export default function AdminPage() {
                           <td className="py-3 pr-4 text-slate-600">{profile.phone || '—'}</td>
                           <td className="py-3 pr-4 text-slate-600">{profile.sub_sect || '—'}{profile.city ? ` · ${profile.city}` : ''}</td>
                           <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{formatDate(profile.created_at)}</td>
+                          <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{formatDate(profile.last_login_at)}</td>
+                          <td className="py-3 pr-4"><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${profile.membership_status === 'paid' ? 'bg-emerald-100 text-emerald-700' : profile.membership_status === 'pending' ? 'bg-amber-100 text-amber-800' : profile.membership_status === 'expired' ? 'bg-slate-100 text-slate-600' : 'bg-red-50 text-red-700'}`}>{profile.membership_status === 'paid' ? `Paid · ${formatMoney(profile.membership_amount)}` : profile.membership_status === 'pending' ? 'Payment pending' : profile.membership_status === 'expired' ? 'Expired' : 'Unpaid'}</span>{profile.membership_status === 'paid' && <p className="mt-1 whitespace-nowrap text-[11px] text-slate-500">Until {formatDate(profile.membership_expires_at)}</p>}</td>
                           <td className="py-3 pr-4"><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${profile.moderation_status === 'suspended' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>{profile.moderation_status === 'suspended' ? 'Inactive' : 'Active'}</span></td>
                           <td className="py-3"><button type="button" onClick={() => void setProfileStatus(profile)} disabled={busyProfileId === profile.id} className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${profile.moderation_status === 'suspended' ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50' : 'border-red-200 text-red-700 hover:bg-red-50'}`}>{busyProfileId === profile.id ? 'Saving…' : profile.moderation_status === 'suspended' ? 'Activate' : 'Deactivate'}</button></td>
                         </tr>
@@ -309,15 +317,17 @@ export default function AdminPage() {
 
           {tab === 'payments' && (
             <div className="overflow-x-auto p-4 sm:p-5">
-              <table className="w-full min-w-[950px] text-left text-sm">
-                <thead className="text-xs uppercase tracking-wider text-slate-500"><tr><th className="pb-3 pr-4">Account</th><th className="pb-3 pr-4">Amount</th><th className="pb-3 pr-4">Status</th><th className="pb-3 pr-4">Paid at</th><th className="pb-3 pr-4">Razorpay order</th><th className="pb-3">Payment ID</th></tr></thead>
+              <table className="w-full min-w-[1100px] text-left text-sm">
+                <thead className="text-xs uppercase tracking-wider text-slate-500"><tr><th className="pb-3 pr-4">Account</th><th className="pb-3 pr-4">Amount</th><th className="pb-3 pr-4">Term</th><th className="pb-3 pr-4">Status</th><th className="pb-3 pr-4">Paid at</th><th className="pb-3 pr-4">Expires</th><th className="pb-3 pr-4">Razorpay order</th><th className="pb-3">Payment ID</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredPayments.map((payment) => (
                     <tr key={payment.id}>
                       <td className="py-3 pr-4"><p className="font-semibold text-slate-800">{payment.email || 'No email'}</p><p className="text-xs text-slate-500">{payment.user_id}</p></td>
                       <td className="py-3 pr-4 whitespace-nowrap font-semibold text-[#0F2942]">{formatMoney(payment.amount, payment.currency)}</td>
+                      <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{payment.duration_months ? `${payment.duration_months} months` : '—'}</td>
                       <td className="py-3 pr-4"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold uppercase text-slate-700">{payment.status || 'unknown'}</span></td>
                       <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{formatDate(payment.paid_at || payment.created_at)}</td>
+                      <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{formatDate(payment.expires_at)}</td>
                       <td className="py-3 pr-4 font-mono text-xs text-slate-600">{payment.razorpay_order_id || '—'}</td>
                       <td className="py-3 font-mono text-xs text-slate-600">{payment.razorpay_payment_id || '—'}</td>
                     </tr>

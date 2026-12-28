@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Razorpay from 'razorpay';
+import { MEMBERSHIP_PLAN } from '@/lib/membership/plan';
 
 function getBearerToken(req: NextRequest): string | null {
   const header = req.headers.get('authorization');
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
       process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
     const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET;
 
-    if (!supabaseUrl || !supabaseAnonKey) {
+    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
       return NextResponse.json(
         { error: 'Supabase auth env vars are missing on server.' },
         { status: 500 }
@@ -60,23 +61,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (serviceRoleKey) {
-      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      let { data: profile } = await adminClient.from('profiles')
-        .select('moderation_status').eq('owner_id', user.id).maybeSingle();
-      if (!profile) {
-        const byId = await adminClient.from('profiles')
-          .select('moderation_status').eq('id', user.id).maybeSingle();
-        profile = byId.data;
-      }
-      if (profile?.moderation_status === 'suspended') {
-        return NextResponse.json(
-          { error: 'Your profile is inactive. Request activation before purchasing membership.' },
-          { status: 403 }
-        );
-      }
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    let { data: profile } = await adminClient.from('profiles')
+      .select('moderation_status').eq('owner_id', user.id).maybeSingle();
+    if (!profile) {
+      const byId = await adminClient.from('profiles')
+        .select('moderation_status').eq('id', user.id).maybeSingle();
+      profile = byId.data;
+    }
+    if (profile?.moderation_status === 'suspended') {
+      return NextResponse.json(
+        { error: 'Your profile is inactive. Request activation before purchasing membership.' },
+        { status: 403 }
+      );
     }
 
     const razorpay = new Razorpay({
@@ -84,8 +83,8 @@ export async function POST(req: NextRequest) {
       key_secret: razorpayKeySecret,
     });
 
-    const amountPaise = 10000; // ₹100
-    const currency = 'INR';
+    const amountPaise = MEMBERSHIP_PLAN.amountPaise;
+    const currency = MEMBERSHIP_PLAN.currency;
 
     const order = await razorpay.orders.create({
       amount: amountPaise,
@@ -93,22 +92,24 @@ export async function POST(req: NextRequest) {
       receipt: `mem_${user.id.slice(0, 8)}_${Date.now()}`,
       notes: {
         user_id: user.id,
-        plan: 'membership_100',
+        plan: 'membership',
+        duration_months: String(MEMBERSHIP_PLAN.durationMonths),
       },
     });
 
-    if (serviceRoleKey) {
-      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-
-      await adminClient.from('membership_payments').insert({
-        user_id: user.id,
-        razorpay_order_id: order.id,
-        amount: amountPaise,
-        currency,
-        status: 'created',
-      });
+    const { error: paymentInsertError } = await adminClient.from('membership_payments').insert({
+      user_id: user.id,
+      razorpay_order_id: order.id,
+      amount: amountPaise,
+      currency,
+      status: 'created',
+      duration_months: MEMBERSHIP_PLAN.durationMonths,
+    });
+    if (paymentInsertError) {
+      return NextResponse.json(
+        { error: `Could not record the membership order: ${paymentInsertError.message}` },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({
@@ -116,6 +117,7 @@ export async function POST(req: NextRequest) {
       orderId: order.id,
       amount: order.amount,
       currency: order.currency,
+      durationMonths: MEMBERSHIP_PLAN.durationMonths,
     });
   } catch (err) {
     return NextResponse.json(

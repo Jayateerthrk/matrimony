@@ -24,6 +24,10 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 Admin access is checked by the server. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Deactivated profiles are hidden from match results and contact unlocks. Members can request reactivation from their Profile or Match Workbench; requests appear in the Activation Requests section for admin review. Payment records are read-only in this dashboard; payment status continues to come from Razorpay verification.
 
+## Membership plan
+
+Edit the amount and duration in `src/lib/membership/plan.ts`. Duration is configured in months. For example, change `durationMonths` from `12` to `6` to make future purchases six-month memberships. Apply `supabase/migrations/20261228000000_membership_duration_and_renewal.sql` before deploying expiry and renewal support. Existing paid memberships are backfilled as 12-month terms.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

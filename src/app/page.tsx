@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { formatMembershipPlan } from '@/lib/membership/plan';
 
 const COMMUNITIES = [
   {
@@ -156,7 +157,7 @@ export default function OverviewPage() {
                       Contact Unlock
                     </dt>
                     <dd className="mt-1 text-sm font-semibold text-amber-900">
-                      Mutual acceptance + ₹100 membership unlock
+                      Membership: {formatMembershipPlan()}
                     </dd>
                   </div>
                 </dl>

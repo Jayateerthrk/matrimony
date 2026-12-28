@@ -6,6 +6,7 @@ import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import ProfileActivationNotice from '@/components/ProfileActivationNotice';
+import { formatMembershipPlan, MEMBERSHIP_PLAN } from '@/lib/membership/plan';
 import {
   deleteProfilePhoto,
   fetchProfilePhotos,
@@ -234,6 +235,7 @@ export default function ProfilePage() {
   const [draft, setDraft] = useState<Partial<ProfileRow>>(EMPTY_DRAFT);
   const [profilePhotos, setProfilePhotos] = useState<ProfilePhotoRecord[]>([]);
   const [hasActiveMembership, setHasActiveMembership] = useState(false);
+  const [membershipExpiresAt, setMembershipExpiresAt] = useState<string | null>(null);
   const [astroMode, setAstroMode] = useState<'BIRTH_DETAILS' | 'MANUAL_KUNDALI'>('MANUAL_KUNDALI');
   const [birthDate, setBirthDate] = useState('');
   const [birthTime, setBirthTime] = useState('');
@@ -304,10 +306,13 @@ export default function ProfilePage() {
 
       const { data: payments } = await supabase
         .from('membership_payments')
-        .select('id, status')
+        .select('id, status, expires_at')
         .eq('user_id', currentUser.id)
         .in('status', ['paid', 'captured', 'completed'])
+        .order('expires_at', { ascending: false })
         .limit(1);
+      const expiry = payments?.[0]?.expires_at ?? null;
+      setMembershipExpiresAt(expiry);
 
       let foundProfile: ProfileRow | null = null;
 
@@ -355,10 +360,7 @@ export default function ProfilePage() {
         }
       }
 
-      setHasActiveMembership(
-        Boolean(payments && payments.length > 0) ||
-          Boolean(foundProfile?.has_active_membership)
-      );
+      setHasActiveMembership(Boolean(expiry && new Date(expiry).getTime() > Date.now()));
 
       if (foundProfile) {
         const rawPhoto = getRawPhotoValue(foundProfile);
@@ -472,7 +474,7 @@ export default function ProfilePage() {
 
       const orderId =
         orderData.orderId ?? orderData.razorpay_order_id ?? orderData.order?.id;
-      const amount = orderData.amount ?? orderData.order?.amount ?? 10000;
+      const amount = orderData.amount ?? orderData.order?.amount ?? MEMBERSHIP_PLAN.amountPaise;
       const currency = orderData.currency ?? orderData.order?.currency ?? 'INR';
 
       if (!orderData.keyId || !orderId) {
@@ -484,7 +486,7 @@ export default function ProfilePage() {
         amount,
         currency,
         name: 'Brahmin Matrimony',
-        description: 'Unlock Contacts Membership (₹100)',
+        description: `Membership (${formatMembershipPlan()})`,
         order_id: orderId,
         prefill: {
           name: profile?.name ?? '',
@@ -958,7 +960,7 @@ export default function ProfilePage() {
                   </h1>
                   {hasActiveMembership ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-                      ✓ Membership Active
+                      ✓ Membership active{membershipExpiresAt ? ` until ${new Date(membershipExpiresAt).toLocaleDateString()}` : ''}
                     </span>
                   ) : (
                     <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
@@ -987,7 +989,7 @@ export default function ProfilePage() {
                     disabled={unlocking}
                     className="rounded-xl bg-[#D97706] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#B45309] disabled:opacity-60 sm:text-sm"
                   >
-                    {unlocking ? 'Opening Razorpay...' : 'Unlock Contacts (₹100)'}
+                    {unlocking ? 'Opening Razorpay...' : `${membershipExpiresAt ? 'Renew membership' : 'Unlock contacts'} · ${formatMembershipPlan()}`}
                   </button>
                 )}
 
